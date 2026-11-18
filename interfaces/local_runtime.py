@@ -213,7 +213,7 @@ class Conversation:
         if low in ("__cancel__", "__actions__"):          # Cancel on every card; Actions button
             self.pending = None
             if low == "__cancel__":
-                return ToolResponse(status="ok", message="Cancelled. Nothing was changed.")
+                return ToolResponse(status="ok", message="Canceled. Nothing was changed.")
             return ToolResponse(status="needs_input", message=(
                 "Type the action and the client, for example: Lock Jane Miller's card."))
 
@@ -239,7 +239,7 @@ class Conversation:
                                       self._dispatch(p["tool"], p["input"], confirmed=True))
             if low in NO:
                 self.pending = None
-                return ToolResponse(status="ok", message="Cancelled. Nothing was changed.")
+                return ToolResponse(status="ok", message="Canceled. Nothing was changed.")
             new_input = (apply_new_dates(text, self.pending)
                          if self.pending["tool"] == "travel_notice" else None)
             if new_input is not None:                     # F-22: dates from the calendar
@@ -392,7 +392,7 @@ class Conversation:
                 if not dest:
                     self.pending = {"tool": tool, "input": payload,
                                     "missing": ["destination"], "text": text}
-                    return ToolResponse(status="needs_input", message="Where are they travelling to?")
+                    return ToolResponse(status="needs_input", message="Where are they traveling to?")
                 kind, value = places.resolve_destination(dest[0])
                 if kind != "ok":
                     self.pending = {"tool": tool, "input": payload,

@@ -195,7 +195,7 @@ def run():
     check("T-41a", "choice, client and confirm cards all have Cancel",
           all(kinds.values()) and len(kinds) >= 3, str(kinds))
     check("T-41a", "Cancel: nothing changed",
-          r.message.startswith("Cancelled") and conv.pending is None
+          r.message.startswith("Canceled") and conv.pending is None
           and svc.cards.get_card("CARD-2201").status == "active")
 
     print("\nP-13 (F-42)  A different action switches by itself")
@@ -205,7 +205,7 @@ def run():
     check("T-42a", "goes straight to the stolen report, no lock card reused",
           conv.task and conv.task["skill"].name == "report-lost-stolen"
           and "lock" not in json.dumps(r.card or {}).lower()
-          and r.card.get("message", "").startswith("Any recent transactions"))
+          and r.status == "awaiting_confirmation" and r.card["title"] == "Report card lost or stolen")
 
     print("\nP-14 (F-43)  Valid trip: card with editable dates, no limit chatter")
     svc, conv = fresh(CodeOnly())
@@ -237,9 +237,11 @@ def run():
     svc, conv = fresh(CodeOnly())
     calls = 0
     r = conv.send("__actions__")
-    check("T-45a", "ten actions in two groups (Do it now / Send a ticket), plus Cancel",
-          len(labels(r)) == 10 and has_cancel(r)
-          and [a.get("group") for a in r.card["actions"][:10]] == ["now"] * 5 + ["ticket"] * 5)
+    check("T-45a", "nine actions in two groups (Do it now / Send a ticket), plus Cancel",
+          len(labels(r)) == 9 and has_cancel(r)
+          and [a.get("group") for a in r.card["actions"][:9]] == ["now"] * 5 + ["ticket"] * 4
+          and "Get check details" in labels(r) and "Check deposit inquiry" not in labels(r)
+          and "Request a check copy" not in labels(r))
     r = conv.send("unlock-card")
     check("T-45a", "then 'Which client?' with suggestions", kind(r) == "client_input")
     r = conv.send("client_pick:C-44090")

@@ -43,6 +43,13 @@
       "type": "text"
     },
     {
+      "id": "ship_to",
+      "label": "Ship To",
+      "required": false,
+      "type": "text",
+      "note": "Asked for checkbooks and deposit slips: an address on file (US)."
+    },
+    {
       "id": "additional_info",
       "label": "Additional Information",
       "required": true,

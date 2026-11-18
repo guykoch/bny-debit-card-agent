@@ -1,5 +1,5 @@
 """
-The card system for the hosted demo: same behaviour as MockCardSystem, but every
+The card system for the hosted demo: same behavior as MockCardSystem, but every
 change is saved in Convex, so it survives between requests on a stateless host
 (Vercel) and is shared by everyone using the demo link.
 

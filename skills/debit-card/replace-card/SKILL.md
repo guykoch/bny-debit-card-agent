@@ -15,7 +15,6 @@ too - that is how the client gets a working card again.
 **Required:** `client_id`, `card_id`, `reason`, `delivery_address`
 **`reason` must be one of:** `damaged`, `lost`, `stolen`, `expiring`,
 `not received`, `other`
-**Optional:** `flag_transactions` (only when the reason is lost or stolen)
 
 ## Rules of its own
 
@@ -26,11 +25,8 @@ too - that is how the client gets a working card again.
   client's profile, in a US state or US territory. The system shows the
   client's addresses as buttons. Fill `delivery_address` only when the advisor
   typed a specific address; the system checks it against the profile. A new
-  address must first be added to the client's profile in NetX360 - this chat
-  does not change profile addresses.
-- If the reason is `lost` or `stolen`, the system also asks whether there are
-  transactions the client does not recognise. Never ask this for any other
-  reason.
+  address needs an Address Update ticket first - this chat does not change
+  profile addresses.
 
 ## Example
 

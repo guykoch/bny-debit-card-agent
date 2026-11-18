@@ -45,6 +45,10 @@
       "ip": {
         "type": "string",
         "description": "IP #."
+      },
+      "ship_to": {
+        "type": "string",
+        "description": "Where to mail checks or deposit slips: an address on the client's profile. Set by the system."
       }
     },
     "required": [

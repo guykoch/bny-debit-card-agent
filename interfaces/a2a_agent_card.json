@@ -17,7 +17,7 @@
       "description": "Lock, unlock, replace, report lost or stolen, travel notice; Service Center tickets.",
       "examples": [
         "Lock Jane Miller's debit card",
-        "Sarah Chen is travelling to Portugal next month, add a travel notice",
+        "Sarah Chen is traveling to Portugal next month, add a travel notice",
         "Replace the damaged card for account ...8821"
       ]
     }

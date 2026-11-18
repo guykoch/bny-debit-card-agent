@@ -34,7 +34,7 @@ WHAT STAYS PLAIN CODE (identical to the keyword runtime)
 - Also code, never the model (testing fixes, see FIXES.md): the permission
   refusal as soon as the client is known; card-state answers (already locked,
   closed, pending) as soon as the card is known; buttons for reason, lost or
-  stolen, unrecognised transactions, delivery address and ambiguous places;
+  stolen, unrecognized transactions, delivery address and ambiguous places;
   the check that a destination is on BNY's list.
 """
 
@@ -61,7 +61,7 @@ from interfaces.local_runtime import (CHANGE_DATES, NO, PIN_REPLY, YES, Conversa
 
 OUT_OF_SCOPE = ("I can help with your clients' debit cards (lock, unlock, replace, report "
                 "lost or stolen, travel notices) and send Service Center tickets (stop a "
-                "check, a check copy, an address change, other checking requests). For "
+                "check, check details or a copy, an address change, other checking requests). For "
                 "anything else, please use the usual NetX360 screens.")
 
 # P-close: a debit card is never closed on its own (replacing it closes the old card).
@@ -126,8 +126,8 @@ def _switch_tool() -> dict:
 # Fields the system asks for itself, with buttons (F-20). The model may fill them
 # only when the advisor already said the value; otherwise it leaves them out.
 CODE_ASKED = {
-    "replace_card": ["reason", "delivery_address", "flag_transactions"],
-    "report_lost_stolen": ["incident_type", "flag_transactions"],
+    "replace_card": ["reason", "delivery_address"],
+    "report_lost_stolen": ["incident_type"],
     "travel_notice": ["destination", "start_date", "end_date"],
 }
 ADDRESS_FIELDS = ("new_address", "new_state", "new_country")   # only from the address search
@@ -143,10 +143,12 @@ ACTION_LABELS = {"lock-card": "Lock the card", "unlock-card": "Unlock the card",
                  "stop-payment": "Stop a check", "check-copy": "Request a check copy",
                  "address-update": "Change an address", "misc-request": "Other request (Misc)",
                  "deposit-inquiry": "Check deposit inquiry",
-                 "check-status": "Look up a check"}
+                 "check-status": "Get check details"}
 NOW_ACTIONS = ["lock-card", "unlock-card", "replace-card", "report-lost-stolen", "travel-notice"]
-TICKET_ACTIONS = ["stop-payment", "check-copy", "address-update", "deposit-inquiry",
-                  "misc-request"]
+# Guy (11/18): the menu shows "Get check details" (the look-up, with Request a copy /
+# Stop this check on it) instead of "Request a check copy", and leaves out the check deposit
+# inquiry (still understood when typed).
+TICKET_ACTIONS = ["stop-payment", "check-status", "address-update", "misc-request"]
 TICKET_NOTE = "Sends a request to the Service Center. Nothing changes until it is processed."
 
 
@@ -364,7 +366,7 @@ class GptConversation:
         r"^\s*(?:so\s+)?(?:did|have|has)\s+(?:you|it|anything|that|this)\b.{0,40}\b"
         r"(?:do|done|did|change|changed|run|ran|happen|happened|go through|gone through|work|"
         r"worked|submit|submitted|go|gone|lock|unlock|replace|close|order|add|report|send|cancel|"
-        r"locked|unlocked|replaced|closed|ordered|added|reported|sent|cancelled)\b|"
+        r"locked|unlocked|replaced|closed|ordered|added|reported|sent|cancell?ed)\b|"
         r"\b(?:recap|summary|summarize|so far)\b.{0,30}\b(?:you|done|did|changed|sent)\b|"
         r"\bwhat(?:'s| has| have)? (?:been )?(?:done|sent|changed)\b|^\s*(?:is|was)\s+(?:it|that|this|anything)\s+"
         r"(?:done|changed|submitted|processed)\b|\bwhat (?:did|have) you (?:do|done|change)",
@@ -565,7 +567,7 @@ class GptConversation:
         if low in NO:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was changed."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
         if self.task is None:
             self.pending = None
             return None
@@ -616,7 +618,7 @@ class GptConversation:
         if low in NO:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was changed."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
         if not low.startswith("travel_form:") or self.task is None:
             self.pending = None
             return None
@@ -655,7 +657,7 @@ class GptConversation:
         if low in NO:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was changed."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
         if self.task is None:
             self.pending = None
             return None
@@ -756,7 +758,7 @@ class GptConversation:
             return None
         said = re.sub(r"^(?:her|his|their|the client'?s|the|my|our)\s+", "", m.group(1).strip())
         profile = self.services.clients.addresses(client_id)
-        for a in profile:
+        for a in sorted(profile, key=lambda x: -len(x.label)):   # "vacation home" before "home"
             if a.label.lower() and re.search(r"\b" + re.escape(a.label.lower()) + r"\b", said):
                 return a.address
         if re.search(r"(address )?on file|same address|usual address", said):
@@ -786,24 +788,18 @@ class GptConversation:
                 out["delivery_address"] = model             # the model's spelling of it
             elif said:
                 out["delivery_address"] = said
-            if "flag_transactions" in args and re.search(
-                    r"transaction|charge|purchase|spent|unrecogn|fraud", w):
-                out["flag_transactions"] = bool(args["flag_transactions"])
+            # Guy (11/18): never flag transactions - no question, no flag.
         elif name == "report_lost_stolen":
             r = self._incident_from_words()
             if r:
                 out["incident_type"] = r
-            if "flag_transactions" in args and re.search(
-                    r"transaction|charge|purchase|spent|unrecogn|fraud", w):
-                out["flag_transactions"] = bool(args["flag_transactions"])
             if args.get("last_known_use") and self._supported(args["last_known_use"]):
                 out["last_known_use"] = args["last_known_use"]
         elif name == "lock_card":
             reason = str(args.get("reason") or "")
             if reason and self._supported(reason):
                 out["reason"] = reason
-        for f in ("reason", "reason_detail", "incident_type", "delivery_address",
-                  "flag_transactions"):
+        for f in ("reason", "reason_detail", "incident_type", "delivery_address"):
             if f in picked and f in schemas_fields(name):
                 out[f] = picked[f]                           # the advisor's button wins
         return out
@@ -884,7 +880,7 @@ class GptConversation:
         if low == "__cancel__":                              # P-12: Cancel on every card
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was changed."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
         if low == "__actions__":                             # P-16: the Actions button
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Actions"})
@@ -927,8 +923,11 @@ class GptConversation:
                     new_input = check.data["input"]
                 self.history.append({"role": "user", "content": "Confirm"})
                 self.session.utterance = p["text"]          # audit keeps the real request
-                result = with_follow_up(p["tool"],
-                                        self._dispatch(p["tool"], new_input, confirmed=True))
+                if p.get("batch"):
+                    result = self._confirm_batch(p, new_input)
+                else:
+                    result = with_follow_up(p["tool"],
+                                            self._dispatch(p["tool"], new_input, confirmed=True))
                 if result.status == "error" and result.data.get("code") in (
                         "reason_required", "dates_invalid", "destination_invalid",
                         "callback_missing", "attachment_invalid", "subject_missing",
@@ -946,9 +945,9 @@ class GptConversation:
                     if p["tool"] == "report_lost_stolen" and result.status == "ok":
                         # Ben (11/11): the offer keeps the client and card it was made for.
                         ti = new_input or p["input"]
+                        ids = [ti.get("card_id", "")] + [b["card_id"] for b in p.get("batch") or []]
                         go = (f"__followup__:replace-card|{ti.get('client_id', '')}|"
-                              f"{ti.get('card_id', '')}|{ti.get('incident_type', 'lost')}|"
-                              f"{'1' if ti.get('flag_transactions') else '0'}")
+                              f"{','.join(ids)}|{ti.get('incident_type', 'lost')}|0")
                         result.card["follow_up_actions"] = [
                             {**a, "value": go} if a["value"] != "__no__" else a
                             for a in result.card["follow_up_actions"]]
@@ -959,7 +958,7 @@ class GptConversation:
                 self.pending, self.task = None, None
                 self.history.append({"role": "user", "content": "Cancel"})
                 return self._say(ToolResponse(status="ok",
-                                              message="Cancelled. Nothing was changed."))
+                                              message="Canceled. Nothing was changed."))
             if low == "__edit_details__" and T.is_ticket(p["tool"]) and self.task:
                 self.task["draft"] = dict(p["input"])          # back to the details card
                 self.pending = None
@@ -1007,6 +1006,34 @@ class GptConversation:
             r = self._ticket_field_answer(text)
             if r is not None:
                 return r
+
+        # 2a. Tick boxes (several cards from a lost wallet): "cards_pick:CARD-1,CARD-2".
+        if self.pending and self.pending["kind"] == "choice" and self.pending["panel"].get("multi"):
+            panel = self.pending["panel"]
+            allowed = [o["value"] for o in panel["actions"] if o.get("style") != "cancel"]
+            ids = None
+            if low.startswith("cards_pick:"):
+                ids = [x for x in text.split(":", 1)[1].split(",") if x in allowed]
+            elif re.fullmatch(r"(both|all|all of them|both of them|both cards|all cards|all of the cards)\.?", low):
+                ids = list(allowed)
+            if ids is not None:
+                if not ids:
+                    return ToolResponse(status="needs_input", card=panel,
+                                        message="Please select at least one card.\n"
+                                                + cards.to_text(panel))
+                self.pending = None
+                for cid in ids:
+                    card = self.services.cards.get_card(cid)
+                    stop = self._state_stop(card) if card else None
+                    if stop:
+                        return self._say(stop)
+                self.task["picked"]["card_id"] = ids[0]
+                if len(ids) > 1:
+                    self.task["picked"]["card_ids"] = ids
+                shown = ", ".join("..." + self.services.cards.get_card(c).card_last4 for c in ids)
+                self.history.append({"role": "user", "content": f"Cards {shown}"})
+                self._note(f"the advisor chose the cards {shown}.")
+                return self._say(self._continue_form())
 
         # 2. Code asked a question with buttons - code matches the answer.
         if self.pending and self.pending["kind"] == "choice":
@@ -1246,7 +1273,7 @@ class GptConversation:
         if low in NO:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was changed."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
         if low.startswith("address_pick:"):
             pid, _, unit = text.strip()[len("address_pick:"):].partition("|")
             found = address_lookup.details(pid, self.pending.get("session", "") if self.pending
@@ -1279,14 +1306,45 @@ class GptConversation:
         self.pending = None
         return None
 
+    def _confirm_batch(self, p: dict, first: dict) -> ToolResponse:
+        """Confirm several cards at once (a lost wallet): each is run and audited on its own."""
+        inputs = [first] + [{**b, **{k: first[k] for k in ("reason_detail",) if k in first}}
+                            for b in p["batch"]]
+        results = [self._dispatch(p["tool"], ti, confirmed=True) for ti in inputs]
+        last4 = [self.services.cards.get_card(ti["card_id"]).card_last4 for ti in inputs]
+        ok = [x for x, r in zip(last4, results) if r.status == "ok"]
+        bad = [(x, r) for x, r in zip(last4, results) if r.status != "ok"]
+        names = " and ".join(", ".join(f"...{x}" for x in ok).rsplit(", ", 1)) if ok else ""
+        if p["tool"] == "report_lost_stolen":
+            msg = f"Cards {names} blocked and reported {first.get('incident_type', 'lost')}." if ok else ""
+        else:
+            msg = (f"Replacements ordered for cards {names}, delivering to "
+                   f"{first.get('delivery_address', '')}.") if ok else ""
+        msg += "".join(f" Card ...{x}: {r.message}" for x, r in bad)
+        res = ToolResponse(status="ok" if ok else "error", message=msg.strip(),
+                           card=cards.result_card(p["panel"]["title"], msg.strip()))
+        if ok:
+            res = with_follow_up(p["tool"], res)
+            if res.card and res.card.get("follow_up"):
+                res.card["follow_up"] = "Would you like me to order replacement cards?"
+                res.card["follow_up_actions"] = [
+                    {**a, "label": "Yes, order replacements"} if a["value"] != "__no__" else a
+                    for a in res.card.get("follow_up_actions") or []]
+                res.message = msg.strip() + "\n" + res.card["follow_up"]
+        return res
+
     def _follow_up(self, spec: str) -> ToolResponse:
         """
         "Yes, order a replacement" after a lost / stolen report: the same client and
         card, the reason taken from the report. Still checked and confirmed as usual.
         """
-        name, cid, card_id, why, flagged = (spec.split("|") + ["", "", "", "", ""])[:5]
+        name, cid, card_ids, why, _ = (spec.split("|") + ["", "", "", "", ""])[:5]
+        ids = [c for c in card_ids.split(",") if c]
+        card_id = ids[0] if ids else ""
         skill = skills.get(name)
         card = self.services.cards.get_card(card_id) if card_id else None
+        if any((self.services.cards.get_card(c) or card).client_id != cid for c in ids):
+            card = None
         self.pending = None
         if skill is None or card is None or card.client_id != cid:
             self.task = None
@@ -1298,11 +1356,12 @@ class GptConversation:
         if stop:
             return stop
         self.task["picked"]["card_id"] = card_id
-        self.task["picked"]["flag_transactions"] = flagged == "1"   # answered in the report
-        self._note(f"the advisor accepted the offer: replace card ...{card.card_last4} ({why}).")
+        if len(ids) > 1:
+            self.task["picked"]["card_ids"] = ids
+        self._note(f"the advisor accepted the offer: replace {len(ids)} card(s) ({why}).")
         return self._advance()
 
-    def _start_address_ticket(self) -> ToolResponse:
+    def _start_address_ticket(self, notice: str = "") -> ToolResponse:
         """
         Replacement flow -> "A different address". A replacement can only go to an
         address on file, and a new address is now an Address Update ticket (nothing on
@@ -1315,9 +1374,9 @@ class GptConversation:
         self.task["texts"] = texts
         if client_id:
             self.task["picked"]["client_id"] = client_id
-        self.task["notice"] = ("A replacement card can only go to an address on file. Send an "
-                               "Address Update ticket first; once it is processed, order the "
-                               "replacement to the new address.")
+        self.task["notice"] = notice or (
+            "A replacement card can only go to an address on file. Send an Address Update "
+            "ticket first; once it is processed, order the replacement to the new address.")
         return self._ticket_start(fill=False)
 
     # ------------------------------------------------------------ Service Center tickets
@@ -1463,6 +1522,8 @@ class GptConversation:
                   "required": True},
                  {"id": "additional_info", "label": "Additional Information",
                   "value": d.get("additional_info", ""), "required": True, "multiline": True}])
+        if tool == "misc_request" and not d.get("ship_to") and self._mails_something():
+            return self._ship_to_card()                      # checkbook: where to mail it
         if not (d.get("callback") or {}).get("number"):
             # The advisor's own number: one they changed earlier, else the directory's
             # (in production: the NetX360 profile). Shown on the review card to confirm.
@@ -1587,6 +1648,39 @@ class GptConversation:
         if not d.get("_form_done"):
             return self._rollover_form()
         return None
+
+    _MAILED = re.compile(r"check ?books?|\bchecks? printed|deposit slips?|\bcheck order", re.I)
+
+    def _mails_something(self) -> bool:
+        """A Misc request for something the bank mails to the client (Guy, 11/18)."""
+        d = self.task["draft"]
+        return bool(self._MAILED.search(" ".join([d.get("subject", ""), d.get("additional_info", "")]
+                                                 + (self.task.get("texts") or []))))
+
+    def _ship_to_card(self) -> ToolResponse:
+        """Where to mail the checkbook: the client's US addresses on file, as buttons."""
+        d = self.task["draft"]
+        client = self.services.clients.get(d["client_id"])
+        said = self._delivery_from_words(d["client_id"])
+        ok = allowed_addresses(self.services, d["client_id"])
+        if said and said != "address on file" and any(a.address == said for a in ok):
+            d["ship_to"] = said                              # "send it to her Miami home"
+            return self._ticket_step()
+        what = "deposit slips" if re.search(r"deposit slip", " ".join(self.task["texts"]), re.I) \
+            else "checkbook"
+        if not ok:
+            return self._ask("ticket_shipto", "Ship to",
+                             f"{client.name} has no US address on file to mail the {what} to. A new "
+                             "address is an Address Update ticket to the Service Center.",
+                             [{"label": "Send an Address Update ticket", "value": "__other__"}])
+        if len(ok) == 1:
+            q = f"Mail the {what} to the address on file: {ok[0].address}?"
+            opts = [{"label": "Use this address", "value": ok[0].address}]
+        else:
+            q = f"Mail the {what} to which address in {client.name}'s profile?"
+            opts = [{"label": f"{a.label}: {a.address}", "value": a.address} for a in ok][:4]
+        opts.append({"label": "A different address (ticket)", "value": "__other__"})
+        return self._ask("ticket_shipto", "Ship to", q, opts)
 
     def _misc_thin(self) -> bool:
         d = self.task["draft"]
@@ -1821,6 +1915,14 @@ class GptConversation:
                         d["subject"] = auto + ", ".join(r["check_number"] for r in rows)
                     if d.get("additional_info"):
                         d["additional_info"] = re.sub(rf"\b{re.escape(old)}\b", v, d["additional_info"])
+        elif field == "ticket_shipto":
+            if value == "__other__":
+                return self._start_address_ticket(
+                    "A checkbook can only be mailed to an address on file. Send an Address Update "
+                    "ticket first; once it is processed, order the checkbook to the new address.")
+            ok = allowed_addresses(self.services, d["client_id"])
+            if any(a.address == value for a in ok):
+                d["ship_to"] = value
         elif field == "ticket_dup":                     # "Send another" despite a pending one
             d.setdefault("_dup_ok", []).append(str(value))
         elif field == "ticket_status_fix":
@@ -1835,7 +1937,7 @@ class GptConversation:
         if low in NO:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
-            return self._say(ToolResponse(status="ok", message="Cancelled. Nothing was sent."))
+            return self._say(ToolResponse(status="ok", message="Canceled. Nothing was sent."))
         if d is None:
             self.pending = None
             return None
@@ -2029,11 +2131,13 @@ class GptConversation:
             line = f"{line.rstrip('.')} · {word} ({pend.replace('SR ', '')})."
             acts = []
         acts.append({"label": "Done", "value": "__no__"})
-        # Ben (11/11): the answer first, yes / no, then one short line of detail.
+        # Ben (11/11): the answer first (paid / not paid yet). Guy (11/18): the details that
+        # were found are shown clearly, one per line, not hidden in a sentence.
         answer = line.rstrip(".")
-        detail = (f"{T.money(c['amount'])}" + (f" to {c['payee']}" if c.get("payee") else "")
-                  + f", written {us_date(c['date_written'])} · {acct.label}")
-        panel = cards.check_status_card(f"Check {c['check_number']}: {answer}", [], detail, acts)
+        details = [("Check #", c["check_number"]), ("Amount", T.money(c["amount"])),
+                   ("Paid to", c.get("payee") or "-"), ("Date written", us_date(c["date_written"])),
+                   ("Status", answer), ("Account", acct.label)]
+        panel = cards.check_status_card(f"Check {c['check_number']}: {answer}", details, "", acts)
         self.task = None
         self.pending = {"kind": "options", "panel": panel}
         return ToolResponse(status="ok", message=cards.to_text(panel), card=panel)
@@ -2323,6 +2427,25 @@ class GptConversation:
                 return None, self._stop(f"All of {name}'s cards are already locked.",
                                         "already_locked")
             open_cards = lockable
+        if len(open_cards) > 1 and tool == "report_lost_stolen" \
+                and not self.task["picked"].get("card_ids"):
+            chosen = self._already_chosen("card_id", open_cards, "card_id", "card_last4")
+            if chosen is None:
+                # Guy (11/18): a lost or stolen wallet can hold several cards - tick them all.
+                panel = cards.choice_card(
+                    "Which cards?", f"{name} has {len(open_cards)} cards. Select every card that "
+                    "was lost or stolen, then Continue.",
+                    [{"label": f"...{c['card_last4']} ({c['status']})", "value": c["card_id"]}
+                     for c in open_cards])
+                panel["multi"] = True
+                self.pending = {"kind": "choice", "field": "card_id", "panel": panel}
+                self._note(f"list_cards({args['client_id']}) found {len(open_cards)} cards; "
+                           "the advisor was asked which were lost or stolen.")
+                return None, ToolResponse(status="needs_input", message=cards.to_text(panel),
+                                          card=panel)
+            open_cards = [chosen]
+        if len(open_cards) > 1 and self.task["picked"].get("card_ids"):
+            open_cards = [c for c in open_cards if c["card_id"] == self.task["picked"]["card_id"]]
         if len(open_cards) > 1:
             chosen = self._already_chosen("card_id", open_cards, "card_id", "card_last4")
             if chosen is None:
@@ -2391,10 +2514,32 @@ class GptConversation:
                 return None, ask
 
         r = self._dispatch(name, args)                       # confirmed=False: panel only
+        batch = []
+        more = [c for c in (picked.get("card_ids") or []) if c != args["card_id"]]
+        if r.status == "awaiting_confirmation" and more and name in ("report_lost_stolen",
+                                                                      "replace_card"):
+            # Several cards (a lost wallet): the same request for each, checked one by one,
+            # shown and confirmed together on one card.
+            for cid in more:
+                r2 = self._dispatch(name, {**args, "card_id": cid})
+                if r2.status != "awaiting_confirmation":
+                    other = self.services.cards.get_card(cid)
+                    return None, self._stop(f"Card ...{other.card_last4 if other else cid}: "
+                                            f"{r2.message}", r2.data.get("code") or "refused")
+                batch.append(r2.data["input"])
+            last4 = [self.services.cards.get_card(c).card_last4
+                     for c in [args["card_id"]] + more]
+            r.card["title"] = {"report_lost_stolen": "Report cards lost or stolen",
+                               "replace_card": "Replace debit cards"}[name]
+            r.card["fields"] = [({"label": "Cards", "value": ", ".join(f"...{x}" for x in last4)}
+                                 if f["label"] == "Card" else f) for f in r.card["fields"]]
+            r.message = cards.to_text(r.card)
         if r.status == "awaiting_confirmation":
             self.pending = {"kind": "confirm", "tool": name, "input": r.data["input"],
                             "text": " / ".join(self.task["texts"]) or self.session.utterance,
                             "panel": r.card}
+            if batch:
+                self.pending["batch"] = batch
             if r.card.get("ack"):
                 self.pending["ack"] = r.card["ack"]
             fields = ", ".join(f"{f['label']}: {f['value']}" for f in r.card["fields"])
@@ -2425,19 +2570,12 @@ class GptConversation:
                                                          "home address")
             if on_file or "delivery_address" not in args:
                 return self._address_panel(card)
-            if args["reason"] in ("lost", "stolen") and "flag_transactions" not in args:
-                return self._yes_no("flag_transactions",
-                                    "Any recent transactions the client does not recognise? "
-                                    "They will be flagged for review.")
         if name == "report_lost_stolen":
             if args.get("incident_type") not in ("lost", "stolen"):
                 return self._ask("incident_type", "Lost or stolen?",
                                  "Was the card lost or stolen?",
                                  [{"label": "Lost", "value": "lost"},
                                   {"label": "Stolen", "value": "stolen"}])
-            if "flag_transactions" not in args:
-                return self._yes_no("flag_transactions",
-                                    "Any recent transactions the client does not recognise?")
         return None
 
     def _yes_no(self, field, question) -> ToolResponse:
@@ -2454,11 +2592,13 @@ class GptConversation:
                              "is an Address Update ticket to the Service Center.",
                              [{"label": "Send an Address Update ticket", "value": "__other__"}])
         lead = (refusal + " ") if refusal else ""
+        several = len((self.task or {}).get("picked", {}).get("card_ids") or []) > 1
         if len(ok) == 1:
-            question = f"{lead}Send the new card to the address on file: {ok[0].address}?"
+            question = f"{lead}Send the new card{'s' if several else ''} to the address on file: {ok[0].address}?"
             options = [{"label": "Use this address", "value": ok[0].address}]
         else:
-            question = f"{lead}Send the new card to which address in {card.client_name}'s profile?"
+            question = (f"{lead}Send the new card{'s' if several else ''} to which address in "
+                        f"{card.client_name}'s profile?")
             options = [{"label": f"{a.label}: {a.address}", "value": a.address} for a in ok][:4]
         options.append({"label": "A different address (ticket)", "value": "__other__"})
         return self._ask("delivery_address", "Delivery address", question, options)

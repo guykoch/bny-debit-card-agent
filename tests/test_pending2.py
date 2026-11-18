@@ -37,7 +37,7 @@ def kind(r):
 
 def run():
     settings.ADDRESS_PROVIDER = "sample"
-    trip = "Michael Donnelly is travelling to Japan from November 20 to December 15 2026"
+    trip = "Michael Donnelly is traveling to Japan from November 20 to December 15 2026"
 
     print("\nP2-01 (F-47)  A named client who can't be found is said on the card")
     _, conv = fresh(CodeOnly(), "ADV-1234")
@@ -140,7 +140,7 @@ def run():
     m = ScriptedModel(route("lock-card"), call("find_client", query="robert castelano"))
     _, conv = fresh(m)
     r = conv.send("lock robert castelano card")
-    check("T-52c", "also when the AI looked up the misspelt name",
+    check("T-52c", "also when the AI looked up the misspelled name",
           r.card["message"].startswith("Did you mean Robert Castellano"))
     m = ScriptedModel(route("replace-card"), call("find_client", query="margaret osei-bonshu"))
     _, conv = fresh(m)

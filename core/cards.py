@@ -21,7 +21,7 @@ def confirm_card(title: str, fields: list[tuple[str, str]],
                  danger: bool = False, ack: Optional[str] = None,
                  text_input: Optional[dict] = None) -> dict:
     """
-    Shown before anything runs. The buttons are the advisor's authorisation.
+    Shown before anything runs. The buttons are the advisor's authorization.
 
     extra_actions: buttons between Confirm and Cancel, e.g. travel notice's
     {"label": "Change dates", "value": "change_dates"}. They never run the
@@ -145,7 +145,7 @@ def ticket_address_card(question: str, prefill: str = "", phone: str = "",
 
 def fields_form_card(title: str, question: str, fields: list[dict], submit: str = "Continue",
                      notice: str = "") -> dict:
-    """A few labelled boxes on one card: {id, label, value, required, multiline, placeholder}."""
+    """A few labeled boxes on one card: {id, label, value, required, multiline, placeholder}."""
     return {"kind": "fields_form", "title": title, "message": question, "inputs": fields,
             "submit": submit, "notice": notice, "actions": [dict(CANCEL)]}
 

@@ -180,6 +180,21 @@ Checks: `python -m tests.test_tickets` (T-61 to T-63).
 
 | F-67 | "Rollover check inquiry" renamed **Check deposit inquiry**: the form (Retail Check Deposit Status Inq) covers any check mailed to Pershing to be deposited for the client; rollovers are the main case. Routing: a check mailed to Pershing -> deposit inquiry; an electronic deposit not showing -> Misc. **All lockbox numbers are invented** (no real BNY data): each desk has a Retail Deposit and a Rollover lockbox; a rollover gets the Rollover one. Internal names now `deposit_inquiry` / `deposit-inquiry`. | `tickets/deposit_inquiry.json`, `tools/deposit_inquiry.json`, `skills/service-center/deposit-inquiry/`, llm_runtime `_rollover_form`, `_route` |
 
+
+## Guy's comments after the quick tests (November 18)
+
+| Fix | What changed | Where |
+|---|---|---|
+| F-68 | **Several cards at once** for a lost or stolen wallet: "Which cards?" tick boxes (Select all, "both" typed works), one panel for all ticked cards, each reported and audited on its own; the replacement offer then covers all of them ("Yes, order replacements", one address, one panel). | llm_runtime `_list_cards` (multi), `cards_pick:`, `_confirm_batch`, `_follow_up`; web `renderChoice` (multi) |
+| F-69 | **Checkbooks ask where to mail them**: "Ship to" buttons with the client's US addresses on file (or "send it to her vacation home" in the message), plus "A different address (ticket)". Shown on the review card and sent as the form's Ship To. | llm_runtime `_ship_to_card`, `tickets/misc_request.json`, `tools/misc_request.json` |
+| F-70 | **Actions menu**: "Request a check copy" is now **Get check details** (the look-up; a copy is one click from it); "Check deposit inquiry" is no longer listed (still understood when typed). The two sections have their own light colors (blue: Do it now; orange: Send a ticket). The look-up shows the check's details in a highlighted box, one per line. | llm_runtime `TICKET_ACTIONS`, `_check_status`; web `renderCheckStatus`, `.grp-now` / `.grp-ticket` |
+| F-71 | **No flagging of transactions**: the "any transactions the client does not recognize?" question and the "Flag recent transactions" line are gone; `flag_transactions` removed from the tools. | llm_runtime, `core/handlers.py`, `tools/replace_card.json`, `tools/report_lost_stolen.json`, skills |
+| F-72 | **US English** everywhere: Canceled, recognize, traveling, authorized (a test checks for British spellings). | all chat texts, skills, `convex/demo.ts` error message |
+| F-73 | The form's **Advisor Name** (was "Name"). | `core/tickets.py` |
+| F-74 | Keyword fallback widened ("heading to", "clear yet", "vacation home" no longer read as travel); an address label like "vacation home" wins over "home". | skills triggers, llm_runtime `_delivery_from_words` |
+
+**Deploy:** push + `npx convex deploy` (one error message in `convex/demo.ts`).
+
 Duplicate requests: still a warning with Send another (not blocked), as decided with Guy.
 **Deploy:** push only. No Convex change this round.
 

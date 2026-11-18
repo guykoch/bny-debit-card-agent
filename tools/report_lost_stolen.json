@@ -1,7 +1,7 @@
 {
   "name": "report_lost_stolen",
   "access": "write",
-  "description": "Block a card and flag the account after it is lost or stolen.",
+  "description": "Block a card after it is lost or stolen.",
   "input_schema": {
     "type": "object",
     "properties": {
@@ -24,10 +24,6 @@
       "last_known_use": {
         "type": "string",
         "description": "Optional free text, e.g. 'Tuesday at a petrol station'."
-      },
-      "flag_transactions": {
-        "type": "boolean",
-        "description": "True only if the advisor says the client does not recognise recent transactions."
       }
     },
     "required": [

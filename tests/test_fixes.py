@@ -170,7 +170,8 @@ def run():
     r = conv.send("Lost")
     m.add(call("replace_card", client_id="C-10220", card_id="CARD-2201"))
     r = conv.send("1")                                   # first address
-    check("T-16a", "lost: asks about unrecognised transactions", labels(r) == ["Yes", "No"])
+    check("T-16a", "lost: no question about transactions, straight to the panel",
+          r.status == "awaiting_confirmation" and "flag_transactions" not in r.data["input"])
 
     print("\nF-04 / F-05 / F-21 / F-22  Travel notices")
     m = ScriptedModel(route("travel-notice"), call("find_client", query="Jane Miller"),
@@ -317,9 +318,9 @@ def run():
     _, conv = fresh(m)
     r = conv.send("do the card thing for jane")
     check("T-14a", "the actions offered as buttons, in two groups",
-          len(labels(r)) == 10 and set(r.card.get("groups", {})) == {"now", "ticket"})
+          len(labels(r)) == 9 and set(r.card.get("groups", {})) == {"now", "ticket"})
     m.add(call("find_client", query="Jane Miller"), call("list_cards", client_id="C-88210"),
-          say("Where is Jane travelling, and when?"))
+          say("Where is Jane traveling, and when?"))
     r = conv.send("Add a travel notice")
     check("T-14a", "the pick starts that action", conv.task["skill"].name == "travel-notice")
 
@@ -410,7 +411,7 @@ def run():
     _, conv = fresh(m)
     conv.send("lo Sarah Chen's card")
     r = conv.send("No, something else")
-    check("T-27b", "No: the actions as buttons", len(labels(r)) == 10
+    check("T-27b", "No: the actions as buttons", len(labels(r)) == 9
           and r.card["title"] == "Actions")
     m = ScriptedModel(route("lock-card"), call("find_client", query="Sarah Chen"))
     _, conv = fresh(m)

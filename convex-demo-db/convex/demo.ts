@@ -23,7 +23,7 @@ const cardFields = {
 function checkSecret(secret: string) {
   const expected = process.env.DEMO_SERVER_SECRET;
   if (expected && secret !== expected) {
-    throw new Error("Not authorised.");
+    throw new Error("Not authorized.");
   }
 }
 

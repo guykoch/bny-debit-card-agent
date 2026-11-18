@@ -352,7 +352,7 @@ def ticket_fields(t: dict, ti: dict, client, account) -> list[tuple[str, str]]:
             out.append(("Date Sent", us_date(ti["date_sent"])))
         elif fid == "callback":
             if ti.get("_contact_name"):
-                out.append(("Name", ti["_contact_name"]))
+                out.append(("Advisor Name", ti["_contact_name"]))
             out.append(("Call Back #", callback_text(ti.get("callback"))))
         elif ti.get(fid):
             out.append((f["label"], str(ti[fid])))
@@ -389,6 +389,8 @@ def review(t: dict, ti: dict, client, services, advisor_id: str = "") -> dict:
             key.append(("New phone", ti["new_phone"]))
     if t["tool"] == "misc_request":
         key.append(("Subject", ti.get("subject", "")))
+        if ti.get("ship_to"):
+            key.append(("Ship to", ti["ship_to"]))
     if t["tool"] == "deposit_inquiry":
         key.append(("Check", f"Check {ti.get('check_number', '')} · {money(ti.get('amount', ''))}"
                              + (f" from {ti['sent_from']}" if ti.get("sent_from") else "")))

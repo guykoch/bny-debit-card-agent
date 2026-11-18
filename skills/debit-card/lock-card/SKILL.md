@@ -17,7 +17,7 @@ Temporarily blocks the card. Reversible.
 ## Rules of its own
 
 - If the advisor mentions the card being lost or stolen, ask whether they want
-  **report-lost-stolen** instead. That locks the card *and* flags the account.
+  **report-lost-stolen** instead. That blocks the card and offers a replacement.
 - Already locked, closed or pending cards are answered by the system as soon
   as the card is known; you will not need to explain them.
 

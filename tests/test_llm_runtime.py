@@ -164,7 +164,7 @@ def run():
           r.status == "awaiting_confirmation" and r.data["tool"] == "lock_card"
           and r.data["input"]["card_id"] == "CARD-4417")
     r = conv.send("cancel")
-    check("Cancel: nothing changed", r.message.startswith("Cancelled")
+    check("Cancel: nothing changed", r.message.startswith("Canceled")
           and svc.cards.get_card("CARD-4417").status == "active")
 
     print("\n7. Travel notice: vague dates open the travel card; dates edited on the panel")
@@ -217,13 +217,10 @@ def run():
           and [a["value"] for a in r.card["actions"]] == ["lost", "stolen", "__cancel__"])
     m.add(call("report_lost_stolen", client_id="C-88210", card_id="CARD-4417"))
     r = conv.send("lost")
-    check("then unrecognised transactions, Yes / No",
-          [a["label"] for a in r.card["actions"]] == ["Yes", "No", "Cancel"])
-    m.add(call("report_lost_stolen", client_id="C-88210", card_id="CARD-4417"))
-    r = conv.send("No")
-    check("panel with the chosen values", r.status == "awaiting_confirmation"
-          and r.data["input"]["incident_type"] == "lost"
-          and r.data["input"]["flag_transactions"] is False)
+    check("then straight to the panel: no question about transactions (Guy, 11/18)",
+          r.status == "awaiting_confirmation" and r.data["input"]["incident_type"] == "lost"
+          and "flag_transactions" not in r.data["input"]
+          and "Flag" not in json.dumps(r.card))
     r = conv.send("confirm")
     check("offers a replacement", r.card.get("follow_up", "").startswith("Would you like"))
     check("with Yes / No buttons; Yes keeps the client and card (Ben, 11/11)",

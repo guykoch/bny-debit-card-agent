@@ -157,7 +157,7 @@ product logic depends on any of it.
 | Symptom | Likely cause |
 |---|---|
 | "Keyword stand-in (no AI)" under the header | `OPENAI_API_KEY` missing in Vercel, or not redeployed |
-| Every message: "Not authorised" | `DEMO_SERVER_SECRET` differs between Vercel and Convex (Production) |
+| Every message: "Not authorized" | `DEMO_SERVER_SECRET` differs between Vercel and Convex (Production) |
 | "Could not find public function" | Convex functions not deployed to that copy: run `npx convex deploy` |
 | Passcode always wrong | `DEMO_PASSCODE` in Vercel has a typo or spaces; redeploy after fixing |
 | Reset button missing | `DEMO_MODE` is not exactly `true`, or not redeployed |

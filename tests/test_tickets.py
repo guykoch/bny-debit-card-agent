@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ["DCA_STORE"] = "memory"
 
 import json
+import re
 
 from config import settings
 from core import audit
@@ -53,8 +54,8 @@ def run():
     check("T-61a", "'stop payment' understood; the card says 'Stop a check', the form 'Stop Payment'",
           r.card["ticket"]["title"] == "Stop a check" and "Stop Payment" in r.card["ticket"]["form"]
           and r.card["ticket"]["editable"]["subject"] == "Stop Payment: check 1043")
-    check("T-61b", "the advisor's name is on the form (Name: Alex Morgan)",
-          {"label": "Name", "value": "Alex Morgan"} in r.card["ticket"]["all"])
+    check("T-61b", "the advisor's name is on the form (Advisor Name: Alex Morgan)",
+          {"label": "Advisor Name", "value": "Alex Morgan"} in r.card["ticket"]["all"])
     check("T-55a", "review card: check 1043 $250.00 filled from the record",
           r.status == "awaiting_confirmation"
           and "1043" in json.dumps(r.card["ticket"]) and "$250.00" in json.dumps(r.card["ticket"]))
@@ -121,9 +122,12 @@ def run():
           and not any("1043" in l or "1044" in l for l in labels(r)))
     svc, conv = fresh(CodeOnly())
     r = conv.send("Did Jane Miller's check 1043 clear?")
-    check("T-61c", "look-up: the answer first ('Check 1043: Not paid yet'), one detail line",
-          kind(r) == "check_status" and r.card["title"] == "Check 1043: Not paid yet"
-          and r.card["message"] == "$250.00 to City Plumbing Co, written 10/28/2026 · AMA ...8821")
+    check("T-61c", "look-up: the answer first ('Check 1043: Not paid yet')",
+          kind(r) == "check_status" and r.card["title"] == "Check 1043: Not paid yet")
+    check("T-68c", "the details found, one per line (Guy, 11/18)",
+          [(f["label"], f["value"]) for f in r.card["fields"]] == [
+              ("Check #", "1043"), ("Amount", "$250.00"), ("Paid to", "City Plumbing Co"),
+              ("Date written", "10/28/2026"), ("Status", "Not paid yet"), ("Account", "AMA ...8821")])
     check("T-61c", "not paid yet: a Stop this check button", labels(r)[:1] == ["Stop this check"])
     check("T-55f", "a look-up changes nothing and saves no ticket",
           svc.tickets.list_for_advisor("ADV-1234") == [])
@@ -215,7 +219,7 @@ def run():
           and labels(r) == ["Send another"] and has_cancel(r))
     r = conv.send("cancel")
     check("T-60a", "typing 'cancel' on the card cancels (like the button)",
-          r.message.startswith("Cancelled"))
+          r.message.startswith("Canceled"))
     r = conv.send("Stop payment on Jane Miller's check 1043")
     r = conv.send("Send another")
     check("T-60a", "Send another: the review card as usual", r.status == "awaiting_confirmation")
@@ -270,15 +274,41 @@ def run():
     check("T-61e", "after a card action, 'stop it' no longer means the check",
           not (r.card or {}).get("message", "").startswith("Stop check 1043"))
     svc, conv = fresh(CodeOnly())
-    conv.send("Robert Castellano's wallet got stolen at the airport this morning")
-    conv.send("CARD-2201"); conv.send("Yes"); conv.send("confirm")
+    r = conv.send("Robert Castellano's wallet got stolen at the airport this morning")
+    check("T-68a", "several cards: tick boxes ('Which cards?')",
+          r.card.get("multi") and r.card["title"] == "Which cards?" and len(values(r)) == 2)
+    r = conv.send("cards_pick:CARD-2201")
+    check("T-68d", "no question about transactions: straight to the panel (Guy, 11/18)",
+          r.status == "awaiting_confirmation" and "Flag" not in json.dumps(r.card))
+    conv.send("confirm")
     r = conv.send("Yes, order a replacement")
     check("T-61f", "'Yes, order a replacement' keeps the client and card: no 'Which client?'",
           r.card["title"] == "Delivery address" and conv.task["picked"]["card_id"] == "CARD-2201")
     r = conv.send(values(r)[0])
-    check("T-61f", "reason Stolen and the flag carried over from the report",
-          r.status == "awaiting_confirmation" and r.data["input"]["reason"] == "stolen"
-          and r.data["input"]["flag_transactions"] is True)
+    check("T-61f", "reason Stolen carried over from the report",
+          r.status == "awaiting_confirmation" and r.data["input"]["reason"] == "stolen")
+    svc, conv = fresh(CodeOnly())
+    conv.send("Robert Castellano's wallet got stolen at the airport this morning")
+    r = conv.send("cards_pick:CARD-2201,CARD-2202")
+    check("T-68a", "two cards ticked: one panel for both",
+          r.card["title"] == "Report cards lost or stolen"
+          and {"label": "Cards", "value": "...2201, ...2202"} in r.card["fields"])
+    r = conv.send("confirm")
+    check("T-68a", "Confirm reports both, then offers replacement cards",
+          r.message.startswith("Cards ...2201 and ...2202 blocked and reported stolen.")
+          and svc.cards.get_card("CARD-2201").status != "active"
+          and svc.cards.get_card("CARD-2202").status != "active"
+          and r.card["follow_up_actions"][0]["label"] == "Yes, order replacements")
+    r = conv.send("Yes, order replacements")
+    r = conv.send(values(r)[0])
+    check("T-68a", "one replacement panel for both cards",
+          r.card["title"] == "Replace debit cards" and "...2201, ...2202" in json.dumps(r.card))
+    r = conv.send("confirm")
+    check("T-68a", "both replaced", r.message.startswith("Replacements ordered for cards ...2201 and ...2202"))
+    svc, conv = fresh(CodeOnly())
+    conv.send("Robert Castellano's wallet got stolen")
+    r = conv.send("both")
+    check("T-68a", "typing 'both' ticks all the cards", r.card["title"] == "Report cards lost or stolen")
 
     print("\nF-62 / F-67  Check deposit inquiry (Retail Check Deposit Status Inquiry)")
     svc, conv = fresh(CodeOnly())
@@ -328,6 +358,12 @@ def run():
     check("T-62f", "any check mailed to Pershing for deposit, not only rollovers",
           conv.task and conv.task["skill"].name == "deposit-inquiry" and kind(r) == "rollover_form"
           and r.card["values"]["lockbox"] == "Retail Deposit Lockbox-610274")
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Robert Castellano's $5,000 direct deposit from his employer still isn't showing "
+                  "on his AMA account")
+    check("T-62h", "an electronic deposit not showing is Misc, not the deposit form",
+          conv.task and conv.task["skill"].name == "misc-request"
+          and r.card["ticket"]["editable"]["subject"] == "Deposit not showing")
     import json as _j
     t = _j.load(open(os.path.join(os.path.dirname(__file__), "..", "tickets", "deposit_inquiry.json")))
     boxes = [b for f in t["fields"] if f["id"] == "lockbox" for v in f["options_by_destination"].values() for b in v]
@@ -355,7 +391,9 @@ def run():
     svc, conv = fresh(CodeOnly())
     r = conv.send("Order a new checkbook for Jane Miller's Resource Checking account, starting at check 2101.")
     check("T-63b", "the account named in the message is used (no 'Which account?')",
-          r.status == "awaiting_confirmation" and key(r, "Account") == "Resource Checking ...8830")
+          r.card["title"] == "Ship to")
+    r = conv.send(values(r)[0])
+    check("T-63b", "... and on the review card", key(r, "Account") == "Resource Checking ...8830")
     svc, conv = fresh(CodeOnly())
     r = conv.send("Jane Miller got hit with a $35 overdraft fee, can we ask them to waive it?")
     check("T-63c", "a fee refund is a Misc request", conv.task and conv.task["skill"].name == "misc-request")
@@ -381,7 +419,8 @@ def run():
              ("address_update", ["Jane Miller moved, change her address",
                                  "ticket_address:" + json.dumps({"pick": address_lookup.suggest(
                                      "1100 Congress")["suggestions"][0]["id"], "unit": "", "phone": ""})]),
-             ("misc_request", ["Order a new checkbook for Jane Miller's AMA account"]),
+             ("misc_request", ["Order a new checkbook for Jane Miller's AMA account",
+                               "Home: 14 Hudson St, New York, NY 10013"]),
              ("deposit_inquiry", ["Retail check deposit status inquiry for Priya Raghunathan: check "
                                    "55120, $300,000.00 from ADP, sent overnight 11/10/2026, tracking "
                                    "7712 3345 9901, to Lake Mary.", "__form__"])]
@@ -404,6 +443,38 @@ def run():
                                      "• Jane Miller: Stop a check request SR-10234 sent."])
     r = conv.send("can you give me a recap of what you did?")
     check("T-65a", "other phrasings too (recap)", r.message.startswith("Done in this conversation:"))
+
+    print("\nF-68  Guy's comments, 11/18")
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("__actions__")
+    check("T-68b", "Actions menu: 'Get check details' instead of 'Request a check copy', "
+                   "no 'Check deposit inquiry'",
+          "Get check details" in labels(r) and "Request a check copy" not in labels(r)
+          and "Check deposit inquiry" not in labels(r))
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Order a new checkbook for Jane Miller's Resource Checking account")
+    check("T-68e", "checkbook: asks where to mail it (addresses on file)",
+          r.card["title"] == "Ship to" and "Home: 14 Hudson St, New York, NY 10013" in labels(r))
+    r = conv.send("Home: 14 Hudson St, New York, NY 10013")
+    check("T-68e", "the address is on the review card and the ticket",
+          key(r, "Ship to") == "14 Hudson St, New York, NY 10013")
+    r = conv.send("confirm")
+    t = svc.tickets.list_for_advisor("ADV-1234")[0]
+    check("T-68e", "and in the ticket's fields; Advisor Name too",
+          {"label": "Ship To", "value": "14 Hudson St, New York, NY 10013"} in t["fields"]
+          and {"label": "Advisor Name", "value": "Alex Morgan"} in t["fields"])
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Order a new checkbook for Jane Miller's AMA account and send it to her vacation home")
+    check("T-68e", "an address named in the message is used ('vacation home', not 'home')",
+          key(r, "Ship to") == "220 Ocean Dr, Miami Beach, FL 33139")
+    import glob as _g
+    words = re.compile(r"\b(recognis|unrecognis|organis|authoris|travell|Cancelled|cheques?)\w*")
+    found = [p for p in _g.glob(os.path.join(os.path.dirname(__file__), "..", "**", "*"), recursive=True)
+             if p.endswith((".py", ".json", ".html")) and "tests" not in p and "node_modules" not in p
+             and os.path.isfile(p) and [m for m in words.findall(open(p, encoding="utf-8").read())
+                                        if m not in ("cheque", "cheques")]]
+    check("T-68f", "US English: no British spellings in the chat's code and texts", not found,
+          ", ".join(found))
 
     print("\nF-59  Active Tickets: View an attachment")
     a2a_server.reset_memory()

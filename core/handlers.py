@@ -142,14 +142,12 @@ def _replace_precheck(ti, card, services):
     if places.is_po_box(match.address) and not settings.REPLACEMENT_ALLOW_PO_BOX:
         raise NotPossible("address_po_box", "Replacement cards cannot be sent to a PO box.")
     ti["delivery_address"] = match.address           # always the exact profile address
-    if ti.get("flag_transactions") and ti.get("reason") not in ("lost", "stolen"):
-        ti["flag_transactions"] = False
 
 
 def _replace_execute(svc, session, ti, card):
     return svc.cards.replace(card.card_id, session.advisor_id,
                              reason=ti["reason"], delivery_address=ti["delivery_address"],
-                             flag_transactions=bool(ti.get("flag_transactions", False)))
+                             flag_transactions=False)
 
 
 def reason_label(ti) -> str:
@@ -162,9 +160,6 @@ def reason_label(ti) -> str:
 def _replace_summary(ti, card):
     fields = _base_fields(card) + [("Reason", reason_label(ti)),
                                    ("Deliver to", ti["delivery_address"])]
-    if ti.get("reason") in ("lost", "stolen"):
-        fields.append(("Flag recent transactions",
-                       "yes" if ti.get("flag_transactions") else "no"))
     return fields, None
 
 
@@ -180,13 +175,12 @@ def _lost_execute(svc, session, ti, card):
         card.card_id, session.advisor_id,
         incident_type=ti["incident_type"],
         last_known_use=ti.get("last_known_use"),
-        flag_transactions=bool(ti.get("flag_transactions", False)))
+        flag_transactions=False)
 
 
 def _lost_summary(ti, card):
     return _base_fields(card) + [
         ("Reported as", ti["incident_type"]),
-        ("Flag recent transactions", "yes" if ti.get("flag_transactions") else "no"),
     ], None
 
 

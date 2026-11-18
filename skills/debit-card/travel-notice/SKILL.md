@@ -3,7 +3,7 @@ name: travel-notice
 description: Record upcoming travel so the card is not blocked abroad.
 tool: travel_notice
 lookups: find_client, list_cards
-triggers: travel, trip, abroad, flying, going to, overseas, holiday, vacation
+triggers: travel, trip, abroad, flying, going to, heading to, headed to, overseas, holiday, on vacation, vacation in, vacation to, card works over there, card to work
 priority: 80
 ---
 

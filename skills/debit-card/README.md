@@ -47,7 +47,7 @@ ordering is what keeps the cross-action cases right:
 
 matches both `lock-card` and `report-lost-stolen`. The latter has priority 90,
 so it wins — losing a card is the more consequential reading, and blocking
-without flagging the account would be the wrong outcome. The skill then offers
+without reporting it lost would be the wrong outcome. The skill then offers
 the alternative rather than deciding silently.
 
 If you add a skill, set its priority deliberately against the ones already

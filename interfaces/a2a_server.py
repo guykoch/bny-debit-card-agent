@@ -3,7 +3,7 @@ The front door. BNY's orchestrator calls this; for the demo, so does the mock
 NetX AI chat page - locally, or hosted on Vercel (app.py uses the same code).
 
 Deliberately thin: unpack the request, hand it to the conversation, pack the
-response. All judgement lives in core/guardrails.py.
+response. All judgment lives in core/guardrails.py.
 
 The payload shape is described in interfaces/a2a_agent_card.json. If BNY's A2A
 envelope differs, change handle() and nothing else.
@@ -132,7 +132,7 @@ def handle(payload: dict) -> dict:
 
 _BUTTON_PREFIXES = ("address_pick:", "client_pick:", "travel_form:", "confirm_with:",
                     "text_input:", "set_dates:", "check_form:", "callback_form:",
-                    "ticket_address:", "fields_form:", "rollover_form:", "__followup__:",
+                    "ticket_address:", "fields_form:", "rollover_form:", "cards_pick:", "__followup__:",
                     "__ticket__:")
 _BUTTON_WORDS = {"__cancel__", "__actions__", "__no__", "__other__", "__another__",
                  "confirm", "confirm_ack", "cancel", "change_dates", "__edit_details__"}
