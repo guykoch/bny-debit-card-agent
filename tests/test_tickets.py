@@ -108,6 +108,43 @@ def run():
           "1044" in json.dumps(r.card["ticket"]["key"])
           and r.card["ticket"]["editable"]["subject"].endswith("1044"))
 
+    print("\nF-75  Stop a check: check # first, amount from the records, mismatch asked")
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Stop a check for Jane Miller")
+    r = conv.send(values(r)[0])
+    check("T-75a", "no check named: the card asks only the check # (amount hidden)",
+          kind(r) == "check_form" and r.card["hide_amount"] and not r.card["amount_required"])
+    r = conv.send('check_form:{"rows":[{"check_number":"1043","amount":"","date_written":""}]}')
+    check("T-75a", "check # on record: amount filled in, straight to the review card",
+          r.status == "awaiting_confirmation" and "$250.00" in json.dumps(r.card["ticket"]["key"]))
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Stop check 1043 for Jane Miller for $520")
+    check("T-75b", "typed amount differs from the records: asked, both amounts as buttons",
+          r.card["title"] == "Amount doesn't match" and "City Plumbing Co" in r.card["message"]
+          and labels(r)[:2] == ["Use $250.00", "Keep $520.00"])
+    r2 = conv.send(values(r)[0])
+    check("T-75b", "Use $250.00: the review card has the records' amount",
+          r2.status == "awaiting_confirmation" and "$250.00" in json.dumps(r2.card["ticket"]["key"]))
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Stop check 1043 for Jane Miller for $520")
+    r = conv.send(values(r)[1])
+    check("T-75b", "Keep $520.00: kept, and not asked again",
+          r.status == "awaiting_confirmation" and "$520.00" in json.dumps(r.card["ticket"]["key"]))
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Stop check 1043 for Jane Miller for $250")
+    check("T-75b", "typed amount matches: no question", r.status == "awaiting_confirmation")
+    svc, conv = fresh(CodeOnly())
+    r = conv.send("Stop payment on Jane Miller's check 1045")
+    r = conv.send(values(r)[0])
+    r = conv.send(values(r)[-1])                         # No, keep 1045
+    check("T-75c", "check not in the records: amount asked, with the reason",
+          kind(r) == "check_form" and r.card["amount_required"] and not r.card["hide_amount"]
+          and "isn't in the records yet" in r.card["info"]
+          and r.card["rows"][0]["check_number"] == "1045")
+    r = conv.send('check_form:{"rows":[{"check_number":"1045","amount":"75.00","date_written":""}]}')
+    check("T-75c", "amount entered: review card (no second 'Did you mean')",
+          r.status == "awaiting_confirmation" and "$75.00" in json.dumps(r.card["ticket"]["key"]))
+
     print("\nF-55  Check Copy, check look-up")
     svc, conv = fresh(CodeOnly())
     r = conv.send("Jane Miller needs a copy of check 1043")

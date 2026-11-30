@@ -195,6 +195,10 @@ Checks: `python -m tests.test_tickets` (T-61 to T-63).
 
 **Deploy:** push + `npx convex deploy` (one error message in `convex/demo.ts`).
 
+| F-75 | **Stop a check: amount from the records, mismatch asked** (Nov 30). With no check named, the card asks only the Check #; the look-up fills amount and date. A typed amount that differs from the records gets "Records show $250.00 for check 1043 (City Plumbing Co). You entered $520.00." with **Use $250.00 / Keep $520.00**. A check not in the records still asks for the amount, saying why (the stop is matched on the check # and the exact amount). | llm_runtime `_ticket_checks`, `check_amount`; `cards.check_form_card` (`hide_amount`); web `renderCheckForm` |
+
+Also: two tests used trip dates that are now in the past; moved to 2027.
+
 Duplicate requests: still a warning with Send another (not blocked), as decided with Guy.
 **Deploy:** push only. No Convex change this round.
 

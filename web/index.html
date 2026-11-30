@@ -803,6 +803,7 @@ function renderCheckForm(card) {
       rm.onclick = () => { rows.splice(rows.indexOf(row), 1); box.remove(); more.style.display = rows.length < max ? "" : "none"; valid(); };
       f3.appendChild(rm);
     }
+    if (card.hide_amount) { f2.style.display = "none"; dwrap.style.display = "none"; }
     box.append(f1, f2, f3); list.appendChild(box); rows.push(row);
     [num, amt].forEach(x => x.addEventListener("input", valid));
     more.style.display = rows.length < max ? "" : "none";
@@ -828,7 +829,7 @@ function renderCheckForm(card) {
   };
   valid();
   cancelRow(c, card.actions, [go]);
-  setTimeout(() => rows[0] && rows[0].num.focus(), 50);
+  setTimeout(() => rows[0] && (rows[0].num.value && !card.hide_amount ? rows[0].amt : rows[0].num).focus(), 50);
   return c;
 }
 

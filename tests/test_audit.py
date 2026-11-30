@@ -54,11 +54,11 @@ def run():
     check("T-53a", "times: US format, Eastern time",
           us_timestamp(datetime(2026, 11, 2, 20, 45, 12, tzinfo=timezone.utc))
           == "11/02/2026 3:45:12 PM ET")
-    r = say("Jane Miller is going to Japan from November 20 to November 30 2026", conv="t")
+    r = say("Jane Miller is going to Japan from November 20 to November 30 2027", conv="t")
     dates = next(f["value"] for f in r["card"]["fields"] if f["label"] == "Dates")
-    check("T-53a", "travel card shows 11/20/2026 to 11/30/2026", dates == "11/20/2026 to 11/30/2026")
+    check("T-53a", "travel card shows 11/20/2027 to 11/30/2027", dates == "11/20/2027 to 11/30/2027")
     r = say("confirm", "Confirm", conv="t")
-    check("T-53a", "result message in US format", "11/20/2026 to 11/30/2026" in r["message"])
+    check("T-53a", "result message in US format", "11/20/2027 to 11/30/2027" in r["message"])
     with open(os.path.join(os.path.dirname(__file__), "..", "web", "index.html")) as f:
         page = f.read()
     check("T-53a", "chat page shows dates as en-US (no en-GB left)",

@@ -116,11 +116,13 @@ def address_input_card(title: str, question: str, extra: Optional[list[dict]] = 
 # ---------------------------------------------------------------- Service Center tickets
 
 def check_form_card(title: str, question: str, rows: list[dict], max_rows: int,
-                    amount_required: bool, notice: str = "") -> dict:
-    """Check #, Amount, Date Written (MM/DD/YYYY) rows, with Add another check."""
+                    amount_required: bool, notice: str = "", hide_amount: bool = False) -> dict:
+    """Check #, Amount, Date Written (MM/DD/YYYY) rows, with Add another check.
+    hide_amount: only the Check # box (the look-up fills amount and date)."""
     return {"kind": "check_form", "title": title, "message": question,
             "rows": rows or [{"check_number": "", "amount": "", "date_written": ""}],
             "max_rows": max_rows, "amount_required": amount_required, "notice": notice,
+            "hide_amount": hide_amount,
             "actions": [dict(CANCEL)]}
 
 

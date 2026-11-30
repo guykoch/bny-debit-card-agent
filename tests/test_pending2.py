@@ -37,7 +37,7 @@ def kind(r):
 
 def run():
     settings.ADDRESS_PROVIDER = "sample"
-    trip = "Michael Donnelly is traveling to Japan from November 20 to December 15 2026"
+    trip = "Michael Donnelly is traveling to Japan from November 20 to December 15 2027"
 
     print("\nP2-01 (F-47)  A named client who can't be found is said on the card")
     _, conv = fresh(CodeOnly(), "ADV-1234")

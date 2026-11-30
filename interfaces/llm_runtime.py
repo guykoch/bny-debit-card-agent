@@ -1147,7 +1147,7 @@ class GptConversation:
                                           message="What would you like to do?"))
         if value == "__other__" and field == "delivery_address":
             return self._say(self._start_address_ticket())   # a new address is a ticket now
-        if field in ("ticket_account", "check_fix") or field.startswith("ticket_"):
+        if field in ("ticket_account", "check_fix", "check_amount") or field.startswith("ticket_"):
             return self._say(self._ticket_pick(field, value, label))
         if field.startswith("dest:") and value == "__form__":   # P-02: "Somewhere else"
             self.task["picked"][field] = "__form__"
@@ -1748,6 +1748,17 @@ class GptConversation:
                 continue
             found = self.services.checks.find_check(acct, num)
             if found:
+                typed = T.amount_ok(r.get("amount")) if str(r.get("amount") or "").strip() else ""
+                if (typed and not r.get("amount_ok")
+                        and abs(float(typed) - float(found.amount)) > 0.004):
+                    # Guy (11/30): a stop is matched on check # AND exact amount, so a typed
+                    # amount that disagrees with the records is never sent without a choice.
+                    return self._ask(
+                        "check_amount", "Amount doesn't match",
+                        f"Records show {T.money(found.amount)} for check {num} "
+                        f"({found.payee}). You entered {T.money(typed)}. Which amount is right?",
+                        [{"label": f"Use {T.money(found.amount)}", "value": f"{i}|{found.amount}"},
+                         {"label": f"Keep {T.money(typed)}", "value": f"{i}|{typed}"}])
                 r["amount"] = r.get("amount") or found.amount
                 r["date_written"] = r.get("date_written") or found.date_written
                 self.last_topic = "check"
@@ -1796,14 +1807,23 @@ class GptConversation:
                                  f"{what}{where}. Send another one?",
                                  [{"label": "Send another", "value": num}])
         need_amount = tool == "stop_payment"
-        if not rows or any(not r.get("check_number") or (need_amount and not r.get("amount"))
-                           for r in rows):
-            t = T.template(tool)
-            maxr = next(f for f in t["fields"] if f["id"] == "checks").get("max_rows", 10)
+        t = T.template(tool)
+        maxr = next(f for f in t["fields"] if f["id"] == "checks").get("max_rows", 10)
+        keep = [{k: r.get(k, "") for k in ("check_number", "amount", "date_written")} for r in rows]
+        if not rows or any(not r.get("check_number") for r in rows):
+            # Guy (11/30): ask only the check # first; the look-up fills amount and date.
             return self._ticket_card(cards.check_form_card(
                 "Check details", "Which check?" if maxr == 1 else "Which check or checks?",
-                [{k: r.get(k, "") for k in ("check_number", "amount", "date_written")}
-                 for r in rows], maxr, need_amount), "checks")
+                keep, maxr, False, hide_amount=need_amount), "checks")
+        missing = [r["check_number"] for r in rows if need_amount and not r.get("amount")]
+        if missing:
+            # Not in the records (yet): the amount is still needed to match the stop.
+            nums = " and ".join(f"check {n}" for n in missing)
+            card = cards.check_form_card("Check details", "What is the amount?", keep, maxr, True)
+            card["info"] = (f"{nums[0].upper() + nums[1:]} isn't in the records yet, so the "
+                            "amount is needed: the stop is matched on the check # and the exact "
+                            "amount.")
+            return self._ticket_card(card, "checks")
         return None
 
     def _ticket_payload(self) -> dict:
@@ -1923,6 +1943,12 @@ class GptConversation:
             ok = allowed_addresses(self.services, d["client_id"])
             if any(a.address == value for a in ok):
                 d["ship_to"] = value
+        elif field == "check_amount":
+            i, _, v = str(value).partition("|")
+            rows = d.get("checks") or []
+            if i.isdigit() and int(i) < len(rows) and T.amount_ok(v):
+                rows[int(i)]["amount"] = T.amount_ok(v)
+                rows[int(i)]["amount_ok"] = True
         elif field == "ticket_dup":                     # "Send another" despite a pending one
             d.setdefault("_dup_ok", []).append(str(value))
         elif field == "ticket_status_fix":
@@ -1971,6 +1997,10 @@ class GptConversation:
                                  "date_written": str(r.get("date_written") or "")[:10]})
             if not rows:
                 return self._reshow("Please add at least one check number.")
+            before = {r.get("check_number"): r for r in (d.get("checks") or [])}
+            for r in rows:                     # keep "No, keep 1045" across the amount card
+                if before.get(r["check_number"], {}).get("keep"):
+                    r["keep"] = True
             d["checks"] = rows
             shown = "; ".join(f"Check {r['check_number']}" + (f" {T.money(r['amount'])}"
                                                               if r["amount"] else "") for r in rows)
