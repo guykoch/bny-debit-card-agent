@@ -167,6 +167,55 @@ def run():
     check("T-52e", "and the not-found line repeats what was typed, never the real spelling",
           r.card.get("notice") == "No client named Robert Castellanos was found.")
 
+    print("\nF-76  Typos in places; a follow-up message changes the open travel notice")
+    def dest(r):
+        return next((f["value"] for f in r.card.get("fields", []) if f["label"] == "Destination"), "")
+    _, conv = fresh(CodeOnly())
+    r = conv.send("Elena Vasquez is heading to oItaly and Greece with her family from March 18 "
+                  "to March 30 2027, can you make sure her card works over there?")
+    check("T-76a", "'oItaly' is read as Italy (never dropped), and the card says so",
+          r.status == "awaiting_confirmation" and dest(r) == "Italy, Greece"
+          and r.card.get("note") == "Read 'oItaly' as Italy.")
+    _, conv = fresh(CodeOnly())
+    r = conv.send("Elena Vasquez is heading to Greece from March 18 to March 30 2027")
+    r = conv.send("going to greece and italy")
+    check("T-76b", "follow-up 'greece and italy': Italy added to the open card, no 'Did you mean'",
+          r.status == "awaiting_confirmation" and dest(r) == "Greece, Italy"
+          and r.card.get("note") == "Updated: added Italy.")
+    r = conv.send("she's not going to Greece anymore")
+    check("T-76b", "'not going to Greece anymore': Greece removed",
+          dest(r) == "Italy" and "removed Greece" in r.card.get("note", ""))
+    r = conv.send("Spain instead")
+    check("T-76b", "'Spain instead': replaced", dest(r) == "Spain")
+    r = conv.send("actually March 20 to March 31 2027")
+    check("T-76b", "new dates on the same card",
+          r.status == "awaiting_confirmation" and "03/20/2027 to 03/31/2027" in json.dumps(r.card))
+    r = conv.send("confirm")
+    check("T-76b", "Confirm runs the updated trip", r.status == "ok" and "Spain" in r.message)
+    _, conv = fresh(CodeOnly())
+    r = conv.send("Elena Vasquez is heading to Greece from March 18 to March 30 2027")
+    r = conv.send("lock Jane Miller's card")
+    check("T-76c", "another client or another action: a new request, the trip is not touched",
+          r.status != "awaiting_confirmation" or "Lock" in r.card.get("title", ""))
+    _, conv = fresh(CodeOnly())
+    r = conv.send("Elena Vasquez is heading to oItaly and Greece from March 18 to March 30 2027")
+    r = conv.send("Elena Vasquez is heading to Greece from March 18 to March 30 2027")
+    check("T-76b", "the whole request typed again (client + places + dates): it replaces the trip",
+          r.status == "awaiting_confirmation" and dest(r) == "Greece")
+    _, conv = fresh(CodeOnly())
+    r = conv.send("Add a travel notice for Elena Vasquez")
+    r = conv.send("Italy and Grece")
+    check("T-76d", "typed while the travel form is open: places go into the form",
+          kind(r) == "travel_form" and r.card["destinations"] == ["Italy", "Greece"])
+    r = conv.send("March 18 to March 30 2027")
+    check("T-76d", "then the dates: the confirmation card",
+          r.status == "awaiting_confirmation" and dest(r) == "Italy, Greece")
+    from core import places
+    check("T-76e", "typos fixed only when clear; ordinary words never become places",
+          places.typo_destination("Itlay") == "Italy" and places.typo_destination("Grece") == "Greece"
+          and places.typo_destination("while") is None and places.typo_destination("Indian") is None
+          and places.typo_destination("Russian") is None)
+
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     return 1 if FAIL else 0
 

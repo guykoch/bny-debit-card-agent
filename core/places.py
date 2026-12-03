@@ -185,7 +185,46 @@ _MONTH_WORDS = {"jan", "january", "feb", "february", "mar", "march", "apr", "apr
                 "oct", "october", "nov", "november", "dec", "december", "next", "this"}
 
 
-def mentioned_destinations(texts: list[str], exclude: list[str] | None = None) -> list[str]:
+# Words that sit one letter away from a place name but are ordinary English.
+_NOT_PLACES = {"while", "stain", "spin", "ran", "main", "mail", "pain", "rain", "chin",
+               "chain", "grace", "greet", "tales", "nepali", "indie", "cuban", "irish", "indian", "indians", "finger",
+               "fingers"}
+
+
+def _one_slip(word: str, name: str) -> bool:
+    """One extra letter, one missing letter, or two letters swapped (never a changed
+    letter: "while" must not become Chile)."""
+    if word == name:
+        return False
+    a, b = word, name
+    if len(a) == len(b) + 1:                         # one extra letter: oitaly, itally
+        if a == b + "n":                             # Indian, Russian, Kenyan: a word, not a typo
+            return False
+        return any(a[:i] + a[i + 1:] == b for i in range(len(a)))
+    if len(a) + 1 == len(b):                         # one missing letter: grece
+        return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+    if len(a) == len(b):                             # two letters swapped: itlay
+        d = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]]
+    return False
+
+
+def typo_destination(word: str):
+    """'oItaly' -> 'Italy'. Only one-word list names of 5+ letters, one slip away, and only
+    when exactly one name fits. None otherwise."""
+    w = (word or "").lower().strip(" .,'")
+    if len(w) < 4 or w in _NOT_PLACES or w in _MONTH_WORDS or not w.isalpha():
+        return None
+    names = {d.lower(): d for d in all_destinations() if " " not in d and "(" not in d
+             and len(d) >= 5}
+    names.update({v.lower(): v for v in US_STATES.values() if " " not in v and len(v) >= 5})
+    # Georgia stays plain, so the usual "the country or the US state?" question follows.
+    fits = {canon for n, canon in names.items() if _one_slip(w, n)}
+    return fits.pop() if len(fits) == 1 else None
+
+
+def mentioned_destinations(texts: list[str], exclude: list[str] | None = None,
+                           fixes: list | None = None) -> list[str]:
     """
     Raw place names the advisor wrote, in the order written: list names, aliases,
     known cities and regions found in the text, plus capitalised words after
@@ -223,6 +262,16 @@ def mentioned_destinations(texts: list[str], exclude: list[str] | None = None) -
                for p, h in hits):
             continue
         hits.append((start, cand))
+    # Guy (12/03): a place with a typo ("oItaly") is read as the place, never dropped.
+    # `fixes` (if given) collects (as written, read as) so the card can say so.
+    for m in re.finditer(r"[A-Za-z]{4,}", taken):
+        if any(abs(m.start() - p) < 2 for p, _ in hits):
+            continue
+        fixed = typo_destination(m.group(0))
+        if fixed:
+            hits.append((m.start(), fixed))
+            if fixes is not None:
+                fixes.append((text[m.start():m.end()], fixed))
     hits.sort()
     out: list[str] = []
     for _, h in hits:

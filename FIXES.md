@@ -199,6 +199,8 @@ Checks: `python -m tests.test_tickets` (T-61 to T-63).
 
 Also: two tests used trip dates that are now in the past; moved to 2027.
 
+| F-76 | **Travel notice understands typos and follow-up messages** (Dec 3). A place with a slip (one extra, missing or swapped letter: "oItaly", "Itlay", "Grece") is read as the place, and the card says "Read 'oItaly' as Italy." (ordinary words like "while" or "Indian" are never read as places). With the travel card open, a message about the same trip changes that card instead of starting over: "greece and italy" adds Italy, "Spain instead" / "only Spain" replaces, "not Greece anymore" removes, new dates replace the dates; the card shows "Updated: added Italy." The whole request typed again replaces the trip. Another client or another action is still a new request. Same while the travel form is open. | `core/places.py` (`typo_destination`), llm_runtime `_trip_change`, `_travel_followup`, `_travel_answer` |
+
 Duplicate requests: still a warning with Send another (not blocked), as decided with Guy.
 **Deploy:** push only. No Convex change this round.
 

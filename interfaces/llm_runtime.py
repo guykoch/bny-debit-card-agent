@@ -603,6 +603,114 @@ class GptConversation:
             return self._say(stop)
         return self._say(self._continue_form())
 
+    # Words that mean the next message is a different request, not a change to the trip.
+    _OTHER_REQUEST = re.compile(
+        r"\b(lock|unlock|freeze|replace|replacement|stolen|lost|stop|void|check|checks|"
+        r"checkbook|address|copy|ticket|statement|fee|cancel (?:the|her|his) card)\b", re.I)
+    _REPLACE_PLACES = re.compile(r"\b(instead|only|just|rather)\b", re.I)
+    _DROP_PLACES = re.compile(r"\b(?:not|no longer|remove|drop|without|skip|skipping|"
+                              r"take off|cancel)\b(.*?)(?=\bbut\b|\binstead\b|[,;.]|$)", re.I)
+
+    def _trip_change(self, text: str, old: list, start: str, end: str) -> dict | None:
+        """
+        Places and dates in a follow-up message about the same trip, applied to `old`:
+        "greece and italy" adds Italy; "only Italy" / "Italy instead" replaces;
+        "not Greece anymore" removes Greece. None when the message isn't about the trip.
+        """
+        if self._OTHER_REQUEST.search(text):
+            return None
+        cid = (self.task or {}).get("picked", {}).get("client_id") or \
+            ((self.pending or {}).get("input") or {}).get("client_id", "")
+        client = self.services.clients.get(cid) if cid else None
+        exclude = [client.name] + client.name.split() if client else []
+
+        def read(t, fixes=None):
+            ok, bad = [], []
+            for raw in places.mentioned_destinations([t], exclude=exclude, fixes=fixes):
+                kind, value = places.resolve_destination(raw)
+                if kind == "ok":
+                    ok.append(value) if value not in ok else None
+                else:
+                    bad.append(raw.strip())
+            return ok, bad
+
+        fixes = []
+        mentioned, unknown = read(text, fixes)
+        dropped = []
+        for m in self._DROP_PLACES.finditer(text):
+            dropped += read(m.group(1))[0]
+        kept = [d for d in mentioned if d not in dropped]
+        rng = date_words.explicit_range(text)
+        if not mentioned and not unknown and not rng:
+            return None
+        restated = bool(client and rng and kept and any(
+            len(w) > 2 and re.search(rf"\b{re.escape(w)}\b", text.lower())
+            for w in client.name.lower().split()))           # the whole request typed again
+        if kept and (self._REPLACE_PLACES.search(text) or restated):
+            dests = kept
+        else:
+            dests = [d for d in old if d not in dropped] + [d for d in kept if d not in old]
+        start, end = rng if rng else (start, end)
+        return {"destinations": dests, "start": start, "end": end, "unknown": unknown,
+                "fixes": fixes, "dates_changed": bool(rng)}
+
+    def _typed_trip(self, text: str, panel: dict) -> dict | None:
+        """Places and dates typed while the travel form is open, merged with the form's."""
+        return self._trip_change(text, list(panel.get("destinations") or []),
+                                 panel.get("start", ""), panel.get("end", ""))
+
+    def _travel_followup(self, text: str, p: dict) -> ToolResponse | None:
+        """
+        Guy (12/03): a travel notice card is open and the advisor writes again, e.g.
+        "going to greece and italy" or "actually Dec 20 to 30". If the message is about the
+        same trip (places and / or dates, no other client, no other request), the card is
+        updated and shown again. Anything else returns None: a new request, as before.
+        """
+        ti = p["input"]
+        said = set(re.findall(r"[a-z]+", text.lower()))
+        if any(c.client_id != ti.get("client_id")                # another client named
+               and any(len(w) > 2 and w in said for w in re.findall(r"[a-z]+", c.name.lower()))
+               for c in self._visible_clients()):
+            return None
+        old = list(ti.get("destination") or [])
+        got = self._trip_change(text, old, ti.get("start_date", ""), ti.get("end_date", ""))
+        if got is None:
+            return None                                       # not about the trip
+        dests, start, end = got["destinations"], got["start"], got["end"]
+        unknown, fixes, rng = got["unknown"], got["fixes"], got["dates_changed"]
+        self.history.append({"role": "user", "content": text})
+        self.session.utterance = text
+        p["text"] = f"{p.get('text', '')} / {text}".strip(" /")
+        if unknown:                                           # a city, region or Georgia: the form
+            self.pending = None
+            if self.task is not None:
+                self.task["picked"].pop("travel_dest", None)
+            return self._travel_form(f"{', '.join(unknown)}: please pick the exact country or "
+                                     "US state.", dests, start, end)
+        new_input = {**ti, "destination": dests, "start_date": start, "end_date": end}
+        r = self._dispatch("travel_notice", new_input)
+        if r.status != "awaiting_confirmation":
+            self.pending = None
+            return self._travel_form(r.message, dests, start, end)
+        added = [d for d in dests if d not in old]
+        removed = [d for d in old if d not in dests]
+        bits = ([f"added {', '.join(added)}"] if added else []) + \
+               ([f"removed {', '.join(removed)}"] if removed else []) + \
+               (["new dates"] if rng and (start, end) != (ti.get("start_date"),
+                                                         ti.get("end_date")) else [])
+        note = ("Updated: " + "; ".join(bits) + ".") if bits else "No change: same trip."
+        if fixes:
+            note += " Read " + ", ".join(f"'{w}' as {c}" for w, c in fixes) + "."
+        r.card["note"] = note
+        r.message = cards.to_text(r.card)
+        self.pending = {**p, "input": r.data["input"], "panel": r.card}
+        if self.task is not None:
+            self.task["picked"]["travel_dest"] = list(dests)
+            self.task["picked"]["start_date"], self.task["picked"]["end_date"] = start, end
+        self._note(f"the advisor changed the trip ({note}) A new confirmation panel is showing. "
+                   "Nothing has run yet.")
+        return r
+
     def _travel_form(self, question: str, dests=None, start: str = "",
                      end: str = "") -> ToolResponse:
         """P-02/03/04/09: destinations (with suggestions) and dates on one card."""
@@ -619,13 +727,29 @@ class GptConversation:
             self.pending, self.task = None, None
             self.history.append({"role": "user", "content": "Cancel"})
             return self._say(ToolResponse(status="ok", message="Canceled. Nothing was changed."))
-        if not low.startswith("travel_form:") or self.task is None:
+        if not low.startswith("travel_form:") and self.task is not None:
+            # Guy (12/03): typed instead of filling the form ("Italy and Greece, Dec 18 to 30"):
+            # same trip -> merged into the form, nothing else -> a new request as before.
+            got = self._typed_trip(text, self.pending["panel"])
+            if got is None:
+                self.pending = None
+                return None
+            if not (got["destinations"] and got["start"] and got["end"]) or got["unknown"]:
+                missing = ("Please pick the exact country or US state for "
+                           + ", ".join(got["unknown"]) + "." if got["unknown"] else
+                           "Where is the client going?" if not got["destinations"] else
+                           "Please pick the travel dates.")
+                self.history.append({"role": "user", "content": text})
+                return self._travel_form(missing, got["destinations"], got["start"], got["end"])
+            low = "travel_form:"
+        elif not low.startswith("travel_form:") or self.task is None:
             self.pending = None
             return None
-        try:
-            got = json.loads(text.strip()[len("travel_form:"):]) or {}
-        except json.JSONDecodeError:
-            got = {}
+        else:
+            try:
+                got = json.loads(text.strip()[len("travel_form:"):]) or {}
+            except json.JSONDecodeError:
+                got = {}
         out = []
         for raw in got.get("destinations") or []:
             kind, value = places.resolve_destination(str(raw))
@@ -817,8 +941,8 @@ class GptConversation:
         else:
             client = self.services.clients.get(args["client_id"])
             exclude = [client.name] + client.name.split() if client else []
-            dests = []
-            for raw in places.mentioned_destinations(texts, exclude=exclude):
+            dests, fixes = [], []
+            for raw in places.mentioned_destinations(texts, exclude=exclude, fixes=fixes):
                 key = "dest:" + raw.strip().lower()
                 low = raw.strip().lower()
                 if key in picked and picked[key] != "__form__":
@@ -864,6 +988,8 @@ class GptConversation:
                 q = "Please pick the travel dates."
             return self._travel_form(q, dests, start, end)
         args["destination"], args["start_date"], args["end_date"] = dests, start, end
+        if "travel_dest" not in picked and fixes:
+            self.task["typo_note"] = "Read " + ", ".join(f"'{w}' as {c}" for w, c in fixes) + "."
         return None
 
     # ------------------------------------------------------------ entry point
@@ -976,6 +1102,10 @@ class GptConversation:
                                "showing. Nothing has run yet.")
                     return r
                 return self._reshow(r.message)               # P-04: over 14 days, card stays
+            if p["tool"] == "travel_notice" and not p.get("batch"):
+                r = self._travel_followup(text, p)
+                if r is not None:
+                    return r
             if low == CHANGE_DATES:
                 self.pending = None
                 self.history.append({"role": "user", "content": "Change dates"})
@@ -2563,6 +2693,9 @@ class GptConversation:
                                "replace_card": "Replace debit cards"}[name]
             r.card["fields"] = [({"label": "Cards", "value": ", ".join(f"...{x}" for x in last4)}
                                  if f["label"] == "Card" else f) for f in r.card["fields"]]
+            r.message = cards.to_text(r.card)
+        if r.status == "awaiting_confirmation" and self.task.get("typo_note"):
+            r.card["note"] = self.task.pop("typo_note")
             r.message = cards.to_text(r.card)
         if r.status == "awaiting_confirmation":
             self.pending = {"kind": "confirm", "tool": name, "input": r.data["input"],

@@ -404,7 +404,7 @@ function renderChoice(card) {
     Object.entries(card.groups).forEach(([g, name]) => {
       const list = acts.filter(a => a.group === g);
       if (!list.length) return;
-      const box = el("div", "grp grp-" + g + (g === "ticket" ? " collapsible shut" : ""));
+      const box = el("div", "grp grp-" + g + (g === "ticket" ? " collapsible" : ""));
       const h = el("button", "grph", `<span>${esc(name)}</span><span class="tw">&#9662;</span>`); h.type = "button";
       h.onclick = () => box.classList.toggle("shut");
       box.appendChild(h);
