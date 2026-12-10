@@ -4,9 +4,10 @@ Read this before opening the code. It follows one request all the way through,
 naming the real file at each step. Fifteen minutes, and the repository will
 make sense.
 
-The example is "lock Jane Miller's card" because it is the shortest. All six
-actions take exactly the same path — only the contents of `core/handlers.py`
-differ between them.
+The example is "lock Jane Miller's card" because it is the shortest. Every
+action takes the same path, the five card actions and the Service Center
+tickets alike; only the contents of `core/handlers.py` (cards) and
+`core/tickets.py` (tickets) differ between them.
 
 ---
 
@@ -17,7 +18,7 @@ at, you know what to expect from it.
 
 | Kind | Where | What it is |
 |---|---|---|
-| Instructions | `skills/debit-card/` | One skill per action, plus `_shared.md` |
+| Instructions | `skills/debit-card/`, `skills/service-center/` | One skill per action, plus `_shared.md` |
 | Contracts | `tools/*.json` | The forms the model fills in |
 | Our code | `core/` | Checks, decisions, the audit |
 | The outside world | `integrations/` | Mocked today, BNY's systems later |
@@ -57,11 +58,11 @@ This is the only place AI is involved. GPT-5.4 does two things here, and only
 these two:
 
 1. **Choose the skill.** A short first call reads the conversation and each
-   skill's description and returns one of the six skills, or "none" when the
-   message is not one of the six actions (the chat then gives a fixed reply).
+   skill's description and returns one skill name, or "none" when the
+   message is not one of the actions (the chat then gives a fixed reply).
 2. **Fill in that skill's form.** A second call gets `_shared.md` plus that one
-   skill's file, and only three tools: its own action plus the two read-only
-   lookups, `find_client` and `list_cards`. It looks the client and card up,
+   skill's file, and only the tools that skill needs: its own action plus
+   read-only lookups such as `find_client`, `list_cards` or `find_check`. It looks the client and card up,
    asks the advisor about anything missing or unclear, and fills in the form.
 
 Our code stays in charge around it:
@@ -142,17 +143,17 @@ the advisor's own book by the directory itself — in the mock data there are
 three Sarah Chens and ADV-1234 sees two of them — because a name search spans
 many clients, not just the one the orchestrator approved.
 
-### Write tools (the six actions)
+### Write tools (card actions and tickets)
 
 Five steps, in this order, every time:
 
-1. **Entitlement** — skipped by default. BNY's orchestrator checks entitlement
-   before routing and only sends approved requests, so we trust it and record
-   `entitlement_checked_by: bny_orchestrator` in the audit. Setting
-   `TRUST_UPSTREAM_ENTITLEMENT` to false in `config/settings.py` makes the agent
-   check the specific action too — useful if the upstream check turns out to be
-   at client level, since locking and permanently closing are not equal. When it
-   does refuse, the advisor is told only that they lack permission, never why,
+1. **Entitlement** — checked here, per action. BNY's orchestrator also checks
+   entitlement before routing, but possibly only at client level, and a lock is
+   not the same as a replacement or a stop payment. `TRUST_UPSTREAM_ENTITLEMENT`
+   in `config/settings.py` is false, so the agent checks the specific action and
+   records `entitlement_checked_by: agent` in the audit (set it to true to rely
+   on the orchestrator alone, recorded as `bny_orchestrator`). When it does
+   refuse, the advisor is told only that they lack permission, never why,
    because the explanation would leak that the client exists.
 2. **Ownership** — `services.cards.get_card(card_id)`, then check the card
    really belongs to that client.
@@ -161,7 +162,7 @@ Five steps, in this order, every time:
 4. **Confirmation** — if `confirmed` is false, build a summary card and
    **return**. The function stops here. Nothing has been called.
 5. **Action and audit** — only once the advisor has confirmed: one call to the
-   card system, then `core/audit.py` writes the record.
+   card system (or one ticket saved), then `core/audit.py` writes the record.
 
 So a lock is **two trips** through this file. First trip returns a card.
 Second trip, carrying `confirmed=True`, does the work. The second trip is the
@@ -171,12 +172,12 @@ card changed in between.
 
 ---
 
-## Step 5 — What differs between the six actions
+## Step 5 — What differs between the actions
 
 `core/handlers.py`
 
 Each action is one `ActionSpec`: a title, a `precheck`, a `summary`, and an
-`execute`. Everything else is shared, which is why adding a seventh action is a
+`execute`. Everything else is shared, which is why adding another action is a
 small change.
 
 | Action | Its own rule |
@@ -184,9 +185,12 @@ small change.
 | `lock_card` | Refuses if already locked |
 | `unlock_card` | Refuses if not locked; a closed card needs a replacement |
 | `replace_card` | Reason from a fixed list; delivery address shown and confirmed |
-| `close_card` | Warning on the card, button reads "Close permanently" |
-| `report_lost_stolen` | Blocks the card and flags the account together |
-| `travel_notice` | Dates validated: order, not in the past, under 90 days |
+| `report_lost_stolen` | Blocks the card (several cards at once), then offers replacements |
+| `travel_notice` | Dates validated: order, not in the past, at most 14 days; up to 10 places |
+| Tickets (`core/tickets.py`) | The form's own fields (`tickets/*.json`); checks looked up first; Send only saves the ticket |
+
+A card is never closed on its own: a close request gets a fixed reply with
+Replace / Lock buttons.
 
 ---
 
@@ -194,13 +198,14 @@ small change.
 
 `integrations/`
 
-Three interfaces in `ports.py` — client directory, entitlement service, card
-system. `core/` never imports a mock directly; it receives a `Services` object
+The interfaces in `ports.py`: client directory, entitlements, card system,
+check system, Service Center, plus small ones (advisor directory, advisor
+settings, file store, incoming checks). `core/` never imports a mock directly; it receives a `Services` object
 built by `config/settings.py`. That indirection is what makes the BNY swap a
 single-folder change.
 
-- `integrations/mock/data/*.csv` — 20 clients, 21 cards, 3 advisors. Editable
-  in Excel.
+- `integrations/mock/data/*.csv` — 20 clients, 21 cards, 3 advisors, plus
+  accounts, checks and addresses. Editable in Excel.
 - `integrations/mock/services.py` — flips statuses in memory.
 - `integrations/bny/services.py` — the template to fill in, with a mapping
   table for the real endpoint names.
@@ -217,13 +222,16 @@ Every action returns the same two keys, which is the contract BNY must match:
 
 `core/cards.py`
 
-Three card kinds cover all six actions:
+Three main card kinds cover the card actions:
 
-- **confirm** — fields, an optional warning, Confirm and Cancel (travel
-  notice adds "Change dates"; closing permanently is marked `danger`)
+- **confirm** — fields, an optional warning, Confirm and Cancel (a travel
+  notice has its dates editable on the card)
 - **choice** — when we must ask: which client, which card, which Georgia
 - **result** — what happened, plus a fixed follow-up where an action has one
   (after a lost/stolen report: "Would you like me to order a replacement card?")
+
+Tickets add a few form cards (check details, a new address, the review card
+with Send).
 
 We describe the card; BNY's chat draws it with its own components. For the
 demo, `web/index.html` draws them in the style of the NetX AI panel.
@@ -245,12 +253,12 @@ Lock debit card
 ```
 interfaces/a2a_server.py      the request arrives (or the mock chat page sends it)
 interfaces/llm_runtime.py     GPT-5.4: which skill, then fill its form   <- the only AI
-   reads skills/debit-card/SKILL.md and tools/*.json
+   reads skills/*/SKILL.md and tools/*.json
    (interfaces/local_runtime.py does the same with keywords when there is no key)
 core/schemas.py               is the form well formed?
 core/guardrails.py            entitled? owns it? confirmed? act. log.
    uses core/handlers.py for what differs between actions
-integrations/                 the card system (mock today)
+integrations/                 the card system and Service Center (mock today)
 core/audit.py                 the permanent record
 core/cards.py                 the reply the advisor sees
 ```
@@ -260,10 +268,10 @@ core/cards.py                 the reply the advisor sees
 ## Run it yourself
 
 ```bash
-python -m interfaces.a2a_server    # then open http://localhost:8080 and chat
-python -m demo.run_demo            # a scripted conversation (keyword stand-in)
-python -m tests.test_guardrails    # 22 checks, including the refusals
-python -m tests.test_llm_runtime   # 36 checks of the code around GPT-5.4
+python3 -m interfaces.a2a_server    # then open http://localhost:8080 and chat
+python3 -m demo.run_demo            # a scripted conversation (keyword stand-in)
+python3 -m tests.test_guardrails    # the safety steps, including the refusals
+python3 -m tests.test_llm_runtime   # the code around GPT-5.4
 ```
 
 Keep this document open while you chat. Every reply is one pass down that list.

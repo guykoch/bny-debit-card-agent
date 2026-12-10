@@ -1,17 +1,25 @@
 # Taking this to BNY
 
-Everything BNY-specific is in one folder. This is the whole migration.
+Everything BNY-specific is in one folder. This is the whole migration. For the
+full step-by-step plan, see `IMPLEMENTATION-GUIDE.md` (chapter 7).
 
-## The three things to implement
+## What to implement
 
-Fill in `integrations/bny/services.py`, then set `DCA_MODE=bny`. Nothing in
-`core/` changes.
+Fill in `integrations/bny/services.py` following the contracts in
+`integrations/ports.py`, then set `DCA_MODE=bny`. Nothing in `core/` changes.
 
 | Class | What it must answer |
 |---|---|
-| `BnyEntitlementService` | May advisor X perform action Y on account Z? Only needed if `TRUST_UPSTREAM_ENTITLEMENT` is false |
-| `BnyClientDirectory` | Which clients match this name, within this advisor's book? |
-| `BnyCardSystem` | The six actions, plus get a card and list a client's cards |
+| `BnyEntitlementService` | May advisor X perform action Y for client Z? Called because `TRUST_UPSTREAM_ENTITLEMENT` is false |
+| `BnyClientDirectory` | Which clients match this name, within this advisor's book? Their profile addresses |
+| `BnyCardSystem` | The five card actions (lock, unlock, replace, report lost or stolen, travel notice), plus get a card and list a client's cards |
+| `CheckSystem` | A client's accounts, and the checks written on them (read-only) |
+| `ServiceCenter` | Submit a ticket; list an advisor's tickets; find a pending request for a check |
+| `AdvisorDirectory`, `AdvisorSettings`, `FileStore`, `IncomingChecks` | Advisor name and Call Back #, saved preferences, ticket attachments, checks received at the desks |
+
+Templates exist for the first three. **The `bny` branch of `build_services()`
+in `config/settings.py` passes only those three today: add the others there**,
+or tickets and check look-ups will not work in `bny` mode.
 
 ## The AI layer: from OpenAI's GPT-5.4 to BNY's on-prem GPT-5.4
 
@@ -31,19 +39,19 @@ The model needs tool calling and JSON-schema answers (both used in
 
 **1. Is the orchestrator's entitlement check at client level or action level?**
 
-We assume BNY checks entitlement before routing and only sends us approved
-requests, so by default we do not check again. The open question is
-granularity. Our six actions differ in weight - a lock is reversible, a
-permanent close is not - and an approval to deal with a client may not be an
-approval to do either.
+BNY checks entitlement before routing and only sends us approved requests. The
+open question is granularity. Our actions differ in weight - a lock is
+reversible, a replacement or a stop payment is not - and an approval to deal
+with a client may not be an approval to do either.
 
-If the upstream check is at client level, set `TRUST_UPSTREAM_ENTITLEMENT` to
-false and implement `BnyEntitlementService` so the agent checks the specific
-action as well. If it is already at action level, leave the flag alone and that
-class is never called.
+Today `TRUST_UPSTREAM_ENTITLEMENT` is false, so the agent checks the specific
+action through `BnyEntitlementService`. If BNY confirms the upstream check is
+already at action level, the flag can be set to true and that class is never
+called.
 
-**2. The six API contracts.** Endpoint names, request fields, response shape,
-and the error cases. The mapping table is in `integrations/bny/services.py`.
+**2. The API contracts.** For the card actions, the account and check look-ups,
+and the Service Center request forms: endpoint names, request fields, response
+shape, and the error cases. The mapping table is in `integrations/bny/services.py`.
 A redacted example response is enough to get the field names right.
 
 **3. Sample record shapes.** What a client and a card actually look like:
@@ -62,7 +70,7 @@ fallback and nothing breaks - but we would rather know.
 | Assumption | If it is wrong |
 |---|---|
 | Each action is its own API call | Group them in `BnyCardSystem`; nothing above it changes |
-| Entitlement is fully handled upstream | If it turns out to be client level only, flip the flag and implement `BnyEntitlementService` |
+| Upstream entitlement may be client level only | Already covered: the agent checks per action (`TRUST_UPSTREAM_ENTITLEMENT` false) |
 | The orchestrator passes advisor id and sentence | Adjust the two unpack functions in `interfaces/a2a_server.py` |
 | The client id may already be resolved | We fall back to `find_client`; already handled |
 | The chat can render cards | Text fallback already built; no code change |
@@ -72,7 +80,8 @@ fallback and nothing breaks - but we would rather know.
 ## Before this goes near production
 
 - `CONFIRM_REQUIRED_FOR_WRITES` in `config/settings.py` must stay true.
-- `core/audit.py` `_sink` must write to Persistent Logging, not a list.
+- Audit rows must reach Persistent Logging: register writers with
+  `audit.add_sink()` and `audit.add_chat_sink()`, keeping the field names.
 - Agree `MAX_TRAVEL_DAYS` and any other limits with the business, not with us.
 - The chat panel is read-only today. Letting it act is a permission and
   certification question, not a technical one, and it is not ours to answer.

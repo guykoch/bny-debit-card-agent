@@ -5,7 +5,7 @@ Six interfaces. Everything our agent needs from the outside world goes
 through them, so swapping mocks for real systems touches nothing else.
 
 To go live, write one class per interface in integrations/bny/ and point
-config/settings.py at it. See INTEGRATION.md.
+config/settings.py at it. See docs/INTEGRATION.md.
 """
 
 from __future__ import annotations

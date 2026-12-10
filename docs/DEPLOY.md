@@ -94,7 +94,7 @@ seconds longer.
 
 ## Address search (Google Places)
 
-The address field (update address, new delivery address) suggests addresses as
+The address field (Address Update ticket, new address) suggests addresses as
 the advisor types, limited to the US and its territories. With no key it uses a
 small built-in list; with a key it uses Google Places.
 

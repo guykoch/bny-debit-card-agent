@@ -31,7 +31,7 @@ WHAT STAYS PLAIN CODE (identical to the keyword runtime)
 - Cancel, "Change dates" (and the calendar's new dates), the follow-up after a
   lost/stolen report, PIN requests and the reply to out-of-scope messages are
   fixed text from code.
-- Also code, never the model (testing fixes, see FIXES.md): the permission
+- Also code, never the model (testing fixes, see docs/history/FIXES.md): the permission
   refusal as soon as the client is known; card-state answers (already locked,
   closed, pending) as soon as the card is known; buttons for reason, lost or
   stolen, unrecognized transactions, delivery address and ambiguous places;

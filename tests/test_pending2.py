@@ -1,5 +1,5 @@
 """
-Checks for the third round of live-testing fixes (pending_fixes_2.md, P2-01 to
+Checks for the third round of live-testing fixes (docs/history/pending_fixes_2.md, P2-01 to
 P2-05 = tracker F-47 to F-51). Run:
 
     python -m tests.test_pending2
